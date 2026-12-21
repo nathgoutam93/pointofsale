@@ -292,3 +292,10 @@ entries. No deletion job. No manual clearing.
   (create and update), checkout refuses a customer saved with it earlier, and GSTR-1 reports an
   error for any B2B invoice or credit note to the seller's own GSTIN. Tests in
   `b2b-customers.test.ts` and `gstr1-builder.test.ts`. Still to do: the portal upload test.
+- 2026-12-21: item 2, receipts part: `CustomerReceipt` with allocations
+  (`customer-receipts.service.ts`), `POST/GET /customers/:id/receipts` and admin cancel, on the
+  statement and in register totals (and the fallback copy's register baseline), "Receive
+  payment" panel on Customers. Tests: `customer-receipts.test.ts`, e2e `receipts.spec.ts`.
+  Still to do in item 2: opening balances; using an advance automatically on the next credit bill
+  (an advance sits in the wallet for now and can pay a bill at checkout as wallet); a printable
+  receipt for the customer.

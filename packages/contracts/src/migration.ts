@@ -41,6 +41,8 @@ export const MIGRATION_TABLES = [
   'Receipt',
   'ReturnInvoice',
   'ReturnInvoiceLine',
+  'CustomerReceipt',
+  'CustomerReceiptAllocation',
   'Supplier',
   'SupplierPayment',
   'Purchase',

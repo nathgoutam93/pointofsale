@@ -175,13 +175,15 @@ export type { Hosting, PosMode } from './contract/auth.js';
 export {
   CREDIT_LIMIT_EXCEEDED,
   customerAccountSchema,
+  customerReceiptModeSchema,
+  customerReceiptSchema,
   customerSchema,
   customerStatementSchema,
   walletSchema,
   walletTopupModeSchema,
   walletTxnSchema
 } from './contract/customers.js';
-export type { CustomerAccount } from './contract/customers.js';
+export type { CustomerAccount, CustomerReceipt, CustomerReceiptMode } from './contract/customers.js';
 export { barcodeSvg, LABEL_LAYOUT_IDS, LABEL_LAYOUTS, labelProblem, labelsHtml, type LabelData, type LabelLayout, type LabelLayoutId, type LabelOptions } from './labels.js';
 export { CASH_IN_REASONS, CASH_OUT_REASONS, cashMovementSchema, EXPENSE_CATEGORIES, expenseSchema } from './contract/expenses.js';
 export { ITEM_IMPORT_COLUMNS, itemImportResultSchema, itemImportRowSchema, type ItemImportField, batchStockSchema, itemGroupDetailSchema, itemGroupSchema, itemSchema, itemWithSaleUomsSchema, lowStockSchema, onHandSchema } from './contract/inventory.js';

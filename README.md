@@ -438,6 +438,14 @@ Customers has a statement for any period (bills, payments and returns with the r
 printable, and emailed when online) and an "Owed" view of what everyone owes by age (0–30, 31–60,
 61–90, over 90 days).
 
+Receiving payment (a khata): on a customer, "Receive payment" records money they pay against
+what they owe, by cash, UPI, bank transfer, cheque or card, with a reference and a note. It pays
+their unpaid bills oldest first (or only the bills picked), and anything over is kept as an
+advance in their wallet. Cash needs an open register at the branch and counts in its drawer; other
+modes can be recorded anywhere. An admin can cancel a receipt entered by mistake, which makes its
+bills owe again (not for cash once its register is closed, nor once its advance is spent). Not on
+a fallback counter while it works without the server.
+
 Who may do what, where (`apps/api/src/common/access.service.ts`):
 - **Selling** (POS checkout, returns, taking payments) happens at the branch of the open register.
 - **Managing a branch** (inventory, customers, sales and returns history, branch settings,

@@ -9,6 +9,7 @@ import type { SessionUser } from '../common/types';
 import { type Parsed, ZodValidationPipe } from '../validation/zod-validation.pipe';
 import { CustomersService, type CreditFields } from './customers.service';
 import { ReceivablesService } from './receivables.service';
+import { CustomerReceiptsService } from './customer-receipts.service';
 
 /** Statements emailed, per user: 30 an hour, so the server can't be used to send mail in bulk. */
 const statementEmailsSent = new FailureLimiter(30, 60 * 60 * 1000);
@@ -25,6 +26,7 @@ export class CustomersController {
   constructor(
     private readonly customers: CustomersService,
     private readonly receivables: ReceivablesService,
+    private readonly receipts: CustomerReceiptsService,
     private readonly access: AccessService
   ) {}
 
@@ -155,5 +157,40 @@ export class CustomersController {
     const session = requireAdminSession(headers);
     const branch = await this.branch(session, branchId);
     return this.customers.adjustWallet(session, branch, customerId, body.amount, body.reason);
+  }
+
+  /** Money received against what the customer owes; cash only on an open register at its branch. */
+  @Post('/customers/:id/receipts')
+  @HttpCode(200)
+  async receiveReceipt(
+    @Param('id', ParseUUIDPipe) customerId: string,
+    @Query(CustomersController.branchQuery) { branchId }: Parsed<typeof appContract.customers.getWallet.query>,
+    @Body(new ZodValidationPipe(appContract.customers.receiveReceipt.body)) body: Parsed<typeof appContract.customers.receiveReceipt.body>,
+    @Headers() headers: RequestHeaders
+  ) {
+    const session = getSession(headers);
+    return this.receipts.receive(session, await this.branch(session, branchId), customerId, body);
+  }
+
+  @Get('/customers/:id/receipts')
+  async listReceipts(
+    @Param('id', ParseUUIDPipe) customerId: string,
+    @Query(CustomersController.branchQuery) { branchId }: Parsed<typeof appContract.customers.getWallet.query>,
+    @Headers() headers: RequestHeaders
+  ) {
+    return this.receipts.list(await this.branch(getSession(headers), branchId), customerId);
+  }
+
+  @Post('/customers/:id/receipts/:receiptId/cancel')
+  @HttpCode(200)
+  async cancelReceipt(
+    @Param('id', ParseUUIDPipe) customerId: string,
+    @Param('receiptId', ParseUUIDPipe) receiptId: string,
+    @Query(CustomersController.branchQuery) { branchId }: Parsed<typeof appContract.customers.getWallet.query>,
+    @Body(new ZodValidationPipe(appContract.customers.cancelReceipt.body)) body: Parsed<typeof appContract.customers.cancelReceipt.body>,
+    @Headers() headers: RequestHeaders
+  ) {
+    const session = requireAdminSession(headers);
+    return this.receipts.cancel(session, await this.branch(session, branchId), customerId, receiptId, body.reason);
   }
 }

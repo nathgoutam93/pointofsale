@@ -49,7 +49,7 @@ export class RegistersService {
    */
   async registerCash(client: Prisma.TransactionClient | PrismaService, registerId: string, openingBalance: number) {
     const fallback = isFallback();
-    const [baseline, takenByMode, topupsByMode, cashRefunded, paidOut, movements, expenses] = await Promise.all([
+    const [baseline, takenByMode, topupsByMode, cashRefunded, paidOut, movements, expenses, receivedByMode] = await Promise.all([
       fallback ? client.fallbackRegisterBalance.findUnique({ where: { registerId } }) : null,
       client.payment.groupBy({
         by: ['mode'],
@@ -72,12 +72,19 @@ export class RegistersService {
             .then((sum) => sum._sum.refundAmount),
       client.supplierPayment.aggregate({ where: { registerSessionId: registerId }, _sum: { amount: true } }),
       client.cashMovement.groupBy({ by: ['type'], where: { registerSessionId: registerId }, _sum: { amount: true } }),
-      client.expense.aggregate({ where: { registerSessionId: registerId }, _sum: { amount: true } })
+      client.expense.aggregate({ where: { registerSessionId: registerId }, _sum: { amount: true } }),
+      // Customer receipts (money received against credit bills) taken on this register.
+      client.customerReceipt.groupBy({ by: ['mode'], where: { registerSessionId: registerId, cancelledAt: null }, _sum: { amount: true } })
     ]);
+    const received = (mode: 'CASH' | 'CARD' | 'UPI') => round2(toNumber(receivedByMode.find((row) => row.mode === mode)?._sum.amount));
     const moved = (type: CashMovementType) => round2(toNumber(movements.find((row) => row.type === type)?._sum.amount));
     const topups = (mode: PaymentMode) => round2(toNumber(topupsByMode.find((row) => row.paymentMode === mode)?._sum.amount));
     const taken = (mode: PaymentMode) =>
-      round2(toNumber(takenByMode.find((row) => row.mode === mode)?._sum.amount) + (mode === PaymentMode.CASH ? 0 : topups(mode)));
+      round2(
+        toNumber(takenByMode.find((row) => row.mode === mode)?._sum.amount) +
+          (mode === PaymentMode.CASH ? 0 : topups(mode)) +
+          (mode === PaymentMode.WALLET ? 0 : received(mode))
+      );
     const cashSales = round2(taken(PaymentMode.CASH) + toNumber(baseline?.cashSales));
     const cashTopups = round2(topups(PaymentMode.CASH) + toNumber(baseline?.cashTopups));
     const cashRefunds = round2(toNumber(cashRefunded) + toNumber(baseline?.cashRefunds));

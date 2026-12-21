@@ -212,6 +212,7 @@ export class ReceivablesService {
         ...owedSelect,
         reference: true,
         receipts: { select: { receiptNo: true, amount: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
+        receiptAllocations: { where: { receipt: { cancelledAt: null } }, select: { amount: true } },
         returns: { select: { returnNo: true, dueAdjusted: true, createdAt: true } }
       },
       orderBy: { createdAt: 'asc' }
@@ -221,8 +222,9 @@ export class ReceivablesService {
     const all: Entry[] = [];
     for (const bill of bills) {
       all.push({ date: bill.createdAt, kind: 'BILL', reference: bill.invoiceNo, detail: bill.reference ? `Ref ${bill.reference}` : null, debit: toNumber(bill.grandTotal), credit: 0 });
-      // What each payment took off the bill: up to what was paid in all (the rest went to the wallet).
-      let unapplied = toNumber(bill.paidTotal);
+      // What each payment took off the bill: up to what was paid in all (the rest went to the
+      // wallet). Customer receipts are listed below, so what they paid isn't counted here.
+      let unapplied = round2(toNumber(bill.paidTotal) - bill.receiptAllocations.reduce((sum, a) => sum + toNumber(a.amount), 0));
       for (const receipt of bill.receipts) {
         const amount = toNumber(receipt.amount);
         const applied = round2(Math.min(amount, Math.max(0, unapplied)));
@@ -242,6 +244,22 @@ export class ReceivablesService {
         const adjusted = toNumber(ret.dueAdjusted);
         if (adjusted > 0) all.push({ date: ret.createdAt, kind: 'RETURN', reference: ret.returnNo, detail: `Goods returned on ${bill.invoiceNo}`, debit: 0, credit: adjusted });
       }
+    }
+    // Customer receipts (khata payments): what they paid on bills, and any advance kept.
+    const receipts = await this.prisma.customerReceipt.findMany({
+      where: { customerId, cancelledAt: null },
+      select: { receiptNo: true, amount: true, advance: true, mode: true, reference: true, note: true, createdAt: true, allocations: { select: { invoice: { select: { invoiceNo: true } } } } }
+    });
+    for (const receipt of receipts) {
+      const advance = toNumber(receipt.advance);
+      const paid = round2(toNumber(receipt.amount) - advance);
+      const detail = [
+        `${receipt.mode.replace('_', ' ').toLowerCase()}${receipt.reference ? ` ${receipt.reference}` : ''}`,
+        receipt.allocations.length > 0 ? `for ${receipt.allocations.map((a) => a.invoice.invoiceNo).join(', ')}` : null,
+        advance > 0 ? `${inr(advance)} kept as advance in wallet` : null,
+        receipt.note
+      ].filter(Boolean).join('; ');
+      all.push({ date: receipt.createdAt, kind: 'PAYMENT', reference: receipt.receiptNo, detail: `Received by ${detail}`, debit: 0, credit: paid });
     }
     // Oldest first; on the same instant, a bill before what is taken off it.
     const order = { BILL: 0, PAYMENT: 1, RETURN: 2 };

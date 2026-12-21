@@ -11,6 +11,7 @@ import { CustomerList } from "./customers/CustomerList";
 import { NewCustomerForm } from "./customers/NewCustomerForm";
 import { WalletAdjustForm } from "./customers/WalletAdjustForm";
 import { WalletTopupForm } from "./customers/WalletTopupForm";
+import { ReceivePaymentPanel } from "./customers/ReceivePaymentPanel";
 import { BranchPicker } from "../components/BranchPicker";
 import { useManagedBranch } from "../lib/branch";
 import { can } from "../lib/session";
@@ -428,6 +429,20 @@ export function CustomersPage() {
                                 defaultEmail={selectedCustomer.email}
                                 timeZone={businessSettings.data?.timezone}
                                 storeName={businessSettings.data?.name ?? ""}
+                            />
+                        ) : null}
+
+                        {!selectedCustomer.isWalkIn ? (
+                            <ReceivePaymentPanel
+                                key={`receive-${selectedCustomer.id}`}
+                                customerId={selectedCustomer.id}
+                                customerName={selectedCustomer.name}
+                                branchId={branchId}
+                                canTakeCash={canTakeTopup}
+                                isAdmin={isAdmin}
+                                outstanding={account.data?.outstanding}
+                                owedBills={sales.data ?? []}
+                                timeZone={businessSettings.data?.timezone}
                             />
                         ) : null}
 

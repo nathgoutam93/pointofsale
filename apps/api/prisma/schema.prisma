@@ -192,6 +192,7 @@ model Branch {
   transfersIn       StockTransfer[]    @relation("TransferTo")
   itemPrices        ItemBranchPrice[]
   supplierPayments  SupplierPayment[]
+  customerReceipts  CustomerReceipt[]
   purchaseReturns   PurchaseReturn[]
   batchStocks       BatchStock[]
   cashMovements     CashMovement[]
@@ -348,27 +349,28 @@ model Counter {
 }
 
 model RegisterSession {
-  id             String          @id @default(uuid())
-  userId         String
-  user           User            @relation(fields: [userId], references: [id])
-  branchId       String
-  branch         Branch          @relation(fields: [branchId], references: [id])
+  id               String            @id @default(uuid())
+  userId           String
+  user             User              @relation(fields: [userId], references: [id])
+  branchId         String
+  branch           Branch            @relation(fields: [branchId], references: [id])
   /// The counter this session runs on. At most one open session per counter.
-  counterId      String
-  counter        Counter         @relation(fields: [counterId], references: [id])
-  openingBalance Decimal         @db.Decimal(14, 2)
+  counterId        String
+  counter          Counter           @relation(fields: [counterId], references: [id])
+  openingBalance   Decimal           @db.Decimal(14, 2)
   /// Cash counted in the drawer at close.
-  closingBalance Decimal?        @db.Decimal(14, 2)
+  closingBalance   Decimal?          @db.Decimal(14, 2)
   /// Opening balance + cash taken − cash refunded on this register, worked out at close.
-  expectedCash   Decimal?        @db.Decimal(14, 2)
+  expectedCash     Decimal?          @db.Decimal(14, 2)
   /// closingBalance − expectedCash (negative means cash is short).
-  cashDifference Decimal?        @db.Decimal(14, 2)
-  openedAt       DateTime        @default(now())
-  closedAt       DateTime?
-  createdAt      DateTime        @default(now())
-  payments       Payment[]
-  returns        ReturnInvoice[]
-  walletTxns     WalletTxn[]
+  cashDifference   Decimal?          @db.Decimal(14, 2)
+  openedAt         DateTime          @default(now())
+  closedAt         DateTime?
+  createdAt        DateTime          @default(now())
+  payments         Payment[]
+  returns          ReturnInvoice[]
+  walletTxns       WalletTxn[]
+  customerReceipts CustomerReceipt[]
 
   @@index([userId, closedAt])
   @@index([branchId, closedAt])
@@ -376,9 +378,9 @@ model RegisterSession {
 }
 
 model Customer {
-  id               String         @id @default(uuid())
+  id               String            @id @default(uuid())
   branchId         String
-  branch           Branch         @relation(fields: [branchId], references: [id])
+  branch           Branch            @relation(fields: [branchId], references: [id])
   code             String
   name             String
   phone            String?
@@ -391,13 +393,14 @@ model Customer {
   email            String?
   /// The most this customer may owe across their unpaid bills; null for no limit. Cashiers
   /// can't make a credit sale past it; admins can.
-  creditLimit      Decimal?       @db.Decimal(14, 2)
+  creditLimit      Decimal?          @db.Decimal(14, 2)
   /// Days a credit bill has before it is due (its dueDate); null for no due date.
   paymentTermsDays Int?
-  isWalkIn         Boolean        @default(false)
+  isWalkIn         Boolean           @default(false)
   wallet           WalletAccount?
   invoices         SaleInvoice[]
-  createdAt        DateTime       @default(now())
+  receipts         CustomerReceipt[]
+  createdAt        DateTime          @default(now())
 
   @@unique([branchId, code])
 }
@@ -618,14 +621,14 @@ model BatchStock {
 }
 
 model SaleInvoice {
-  id                     String               @id @default(uuid())
+  id                     String                      @id @default(uuid())
   branchId               String
-  branch                 Branch               @relation(fields: [branchId], references: [id])
-  invoiceNo              String               @unique
+  branch                 Branch                      @relation(fields: [branchId], references: [id])
+  invoiceNo              String                      @unique
   /// Sent by the POS with each checkout so a retried request returns this invoice instead of creating another.
-  idempotencyKey         String?              @unique
+  idempotencyKey         String?                     @unique
   customerId             String
-  customer               Customer             @relation(fields: [customerId], references: [id])
+  customer               Customer                    @relation(fields: [customerId], references: [id])
   customerName           String
   customerPhone          String?
   /// The buyer's GSTIN and billing address when they are registered, as at the sale (from the
@@ -638,22 +641,22 @@ model SaleInvoice {
   /// as they were then; null when the customer had none. Overdue once past it with money owed.
   dueDate                DateTime?
   status                 InvoiceStatus
-  subTotal               Decimal              @db.Decimal(14, 2)
-  discountTotal          Decimal              @db.Decimal(14, 2)
-  orderDiscountAmount    Decimal              @default(0) @db.Decimal(14, 2)
-  taxTotal               Decimal              @db.Decimal(14, 2)
+  subTotal               Decimal                     @db.Decimal(14, 2)
+  discountTotal          Decimal                     @db.Decimal(14, 2)
+  orderDiscountAmount    Decimal                     @default(0) @db.Decimal(14, 2)
+  taxTotal               Decimal                     @db.Decimal(14, 2)
   /// taxTotal by kind; the sums of the lines' amounts.
-  cgstTotal              Decimal              @default(0) @db.Decimal(14, 2)
-  sgstTotal              Decimal              @default(0) @db.Decimal(14, 2)
-  igstTotal              Decimal              @default(0) @db.Decimal(14, 2)
+  cgstTotal              Decimal                     @default(0) @db.Decimal(14, 2)
+  sgstTotal              Decimal                     @default(0) @db.Decimal(14, 2)
+  igstTotal              Decimal                     @default(0) @db.Decimal(14, 2)
   /// What the total was rounded by (the business's round-off setting): grandTotal is the sum of
   /// the lines' net amounts plus this. Lines, taxable values and GST are not rounded.
-  roundOff               Decimal              @default(0) @db.Decimal(14, 2)
-  grandTotal             Decimal              @db.Decimal(14, 2)
-  paidTotal              Decimal              @db.Decimal(14, 2)
+  roundOff               Decimal                     @default(0) @db.Decimal(14, 2)
+  grandTotal             Decimal                     @db.Decimal(14, 2)
+  paidTotal              Decimal                     @db.Decimal(14, 2)
   /// Taken off what was still owed by returns on this bill before it was paid in full: the
   /// amount due is grandTotal - paidTotal - creditedTotal.
-  creditedTotal          Decimal              @default(0) @db.Decimal(14, 2)
+  creditedTotal          Decimal                     @default(0) @db.Decimal(14, 2)
   createdBy              String
   createdByName          String
   /// A cancelled bill (status CANCELLED): when, by whom and why. Bills can be cancelled only on
@@ -663,8 +666,8 @@ model SaleInvoice {
   cancelledByName        String?
   cancelReason           String?
   /// The business's GST registration type when the sale was made; never changes afterwards.
-  taxpayerType           TaxpayerType         @default(REGULAR)
-  documentType           GstDocumentType      @default(TAX_INVOICE)
+  taxpayerType           TaxpayerType                @default(REGULAR)
+  documentType           GstDocumentType             @default(TAX_INVOICE)
   compositionCategory    CompositionCategory?
   /// The document series and financial year (start year, e.g. 2026 for 2026-27) of invoiceNo.
   documentSeries         String?
@@ -680,7 +683,8 @@ model SaleInvoice {
   payments               Payment[]
   receipts               Receipt[]
   returns                ReturnInvoice[]
-  createdAt              DateTime             @default(now())
+  receiptAllocations     CustomerReceiptAllocation[]
+  createdAt              DateTime                    @default(now())
 
   @@index([branchId, createdAt])
   @@index([customerId, createdAt])
@@ -770,16 +774,16 @@ model Payment {
 }
 
 model Receipt {
-  id        String      @id @default(uuid())
-  receiptNo String      @unique
-  invoiceId String
-  invoice   SaleInvoice @relation(fields: [invoiceId], references: [id])
-  amount    Decimal     @db.Decimal(14, 2)
-  createdAt DateTime    @default(now())
+  id                 String      @id @default(uuid())
+  receiptNo          String      @unique
+  invoiceId          String
+  invoice            SaleInvoice @relation(fields: [invoiceId], references: [id])
+  amount             Decimal     @db.Decimal(14, 2)
+  createdAt          DateTime    @default(now())
   /// Settlement retries return this receipt without taking the payment again. Null for legacy receipts/checkout.
-  idempotencyKey String? @unique
+  idempotencyKey     String?     @unique
   requestFingerprint String?
-  settlementUserId String?
+  settlementUserId   String?
 
   @@index([invoiceId])
 }
@@ -1078,16 +1082,16 @@ model FallbackBalance {
 
 /// Online register movements as of the fallback snapshot. Local transactions add to these.
 model FallbackRegisterBalance {
-  registerId String @id
-  cashSales Decimal @default(0) @db.Decimal(14, 2)
-  cashTopups Decimal @default(0) @db.Decimal(14, 2)
-  cashRefunds Decimal @default(0) @db.Decimal(14, 2)
-  cashPaidOut Decimal @default(0) @db.Decimal(14, 2)
-  cashIn Decimal @default(0) @db.Decimal(14, 2)
-  cashOut Decimal @default(0) @db.Decimal(14, 2)
+  registerId   String  @id
+  cashSales    Decimal @default(0) @db.Decimal(14, 2)
+  cashTopups   Decimal @default(0) @db.Decimal(14, 2)
+  cashRefunds  Decimal @default(0) @db.Decimal(14, 2)
+  cashPaidOut  Decimal @default(0) @db.Decimal(14, 2)
+  cashIn       Decimal @default(0) @db.Decimal(14, 2)
+  cashOut      Decimal @default(0) @db.Decimal(14, 2)
   cashExpenses Decimal @default(0) @db.Decimal(14, 2)
-  cardSales Decimal @default(0) @db.Decimal(14, 2)
-  upiSales Decimal @default(0) @db.Decimal(14, 2)
+  cardSales    Decimal @default(0) @db.Decimal(14, 2)
+  upiSales     Decimal @default(0) @db.Decimal(14, 2)
 }
 
 /// Fallback copies only (empty on the server): bills and returns that came with the copy (the
@@ -1138,4 +1142,62 @@ model Expense {
 
   @@index([branchId, date])
   @@index([registerSessionId])
+}
+
+enum CustomerReceiptMode {
+  CASH
+  CARD
+  UPI
+  BANK_TRANSFER
+  CHEQUE
+}
+
+/// Money received from a customer against what they owe on credit bills, not tied to one bill
+/// (a khata payment). It pays their unpaid bills (oldest first, or the ones picked), each
+/// recorded in allocations and added to the bill's paidTotal; anything left over goes to their
+/// wallet as an advance.
+model CustomerReceipt {
+  id                String                      @id @default(uuid())
+  receiptNo         String                      @unique
+  /// The branch where it was recorded.
+  branchId          String
+  branch            Branch                      @relation(fields: [branchId], references: [id])
+  customerId        String
+  customer          Customer                    @relation(fields: [customerId], references: [id])
+  amount            Decimal                     @db.Decimal(14, 2)
+  mode              CustomerReceiptMode
+  /// Cheque number, UTR, UPI reference...
+  reference         String?
+  /// Free text: which invoices it is for, who collected it...
+  note              String?
+  /// Of amount, what went to the customer's wallet because no bill was left to pay.
+  advance           Decimal                     @default(0) @db.Decimal(14, 2)
+  /// The register it was taken on (cash goes in its drawer); null when recorded away from one.
+  registerSessionId String?
+  registerSession   RegisterSession?            @relation(fields: [registerSessionId], references: [id])
+  createdBy         String
+  createdByName     String
+  createdAt         DateTime                    @default(now())
+  /// Cancelled by an admin: its allocations no longer count and its advance was taken back.
+  cancelledAt       DateTime?
+  cancelledBy       String?
+  cancelledByName   String?
+  cancelReason      String?
+  allocations       CustomerReceiptAllocation[]
+
+  @@index([customerId, createdAt])
+  @@index([registerSessionId])
+}
+
+/// What one customer receipt paid on one bill.
+model CustomerReceiptAllocation {
+  id        String          @id @default(uuid())
+  receiptId String
+  receipt   CustomerReceipt @relation(fields: [receiptId], references: [id])
+  invoiceId String
+  invoice   SaleInvoice     @relation(fields: [invoiceId], references: [id])
+  amount    Decimal         @db.Decimal(14, 2)
+
+  @@index([receiptId])
+  @@index([invoiceId])
 }
