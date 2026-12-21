@@ -15,21 +15,30 @@ How to pick one up:
 
 ---
 
-## Decisions needed first
+## Decisions (settled 2026-12-21)
 
-- **Unregistered buyer label (point 4):** the accountant didn't settle on "Cash Sale" or
-  "Cash/Bank Sale". Both are wrong for UPI, card and credit bills. Proposed: print no name, with
-  the line "Unregistered buyer (B2C)", unless a name was typed. Needed for item 3.
-- **Where a credit note's value goes (point 3):** proposed: (a) first off what the customer owes,
-  as today; (b) the rest goes to cash/UPI refund, the customer's advance (item 2), or a
-  replacement bill. Needed for item 3.
-- **When an invoice stops being cancellable (point 1):** proposed: once the GSTR-1 for its month
-  is marked filed. A business setting may make that sooner, never later. Needed for item 6.
-- **Receipt allocation (point 10):** proposed: oldest bill first, automatically, with an optional
-  "pick bills" mode. The accountant asked for no bill-by-bill allocation; this keeps that for the
-  user while due dates and ageing stay right. Needed for item 2.
-- **Activity history (point 17):** proposed: hide entries older than 90 days by default and never
-  delete them. Needed for item 9.
+- **Unregistered buyer label (point 4):** print the name if one was typed. Otherwise the A4 tax
+  invoice says "Buyer: Unregistered (B2C)" and the thermal receipt has no customer line. Never
+  "Walk-in" or "Cash Sale". Item 3.
+- **Where a credit note's value goes (point 3):** (1) off what is owed on the original bill,
+  automatically (as today); (2) for a named customer, off their other unpaid bills, oldest first,
+  automatically; (3) the rest: the user picks advance (default for named customers), refund
+  (cash/UPI/bank) or replacement. Unregistered buyers: refund or replacement only. Item 3.
+- **When an invoice stops being cancellable (point 1):** admins may cancel until the invoice's
+  month's GSTR-1 is marked filed. No automatic lock on the due date. After the 11th of the next
+  month, the admin must tick "This month's GSTR-1 is not filed yet", which is recorded in the
+  activity log. Cashiers keep today's rule (same day, unpaid). A business may set a stricter
+  limit in days. Item 6.
+- **Receipt allocation (point 10):** oldest bill first, automatically, with an optional "pick
+  bills" mode. The opening balance counts as the oldest bill. Any excess is an advance, used
+  automatically on the customer's next credit bill and shown there as "Advance adjusted".
+  Item 2.
+- **Activity history (point 17):** show the last 90 days by default, with a date filter for
+  older entries. Never delete. Item 9.
+- **Bank details:** set once per business, with an optional per-branch override. Item 4.
+- **Fallback counter:** refuses party receipts at first (it can still sell). Item 2.
+- Points 1 and 17 differ from what the accountant asked for. Tell them before building
+  items 6 and 9.
 
 ---
 
@@ -278,4 +287,8 @@ entries. No deletion job. No manual clearing.
 
 ## Progress log
 
-- 2026-12-21: plan written.
+- 2026-12-21: plan written; decisions settled.
+- 2026-12-21: item 1, code part: a customer's GSTIN may not be the business's or a branch's own
+  (create and update), checkout refuses a customer saved with it earlier, and GSTR-1 reports an
+  error for any B2B invoice or credit note to the seller's own GSTIN. Tests in
+  `b2b-customers.test.ts` and `gstr1-builder.test.ts`. Still to do: the portal upload test.

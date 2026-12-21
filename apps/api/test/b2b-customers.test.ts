@@ -106,6 +106,22 @@ describe('registered buyers', () => {
     expect(gstr3b.table32.unregistered).toEqual([]);
   });
 
+  it("refuse the business's own GSTIN as a buyer's, on the customer and at checkout", async () => {
+    const own = await t.call('POST', '/customers', ctx.token, { branchId: ctx.branch.id, name: 'Ourselves', gstin: SELLER.toLowerCase() });
+    expect(own.status).toBe(400);
+    expect(JSON.stringify(own.body)).toMatch(/own GSTIN/);
+
+    const other = await t.ok('POST', '/customers', ctx.token, { branchId: ctx.branch.id, name: 'Later Typo' });
+    expect((await t.call('PATCH', `/customers/${other.id}`, ctx.token, { gstin: SELLER })).status).toBe(400);
+
+    // A customer saved with it before the check: billing them is refused.
+    await t.db.customer.update({ where: { id: other.id }, data: { gstin: SELLER } });
+    const sale = await t.call('POST', '/sales/checkout', ctx.token, checkoutBody(ctx.branch.id, other.id, [line(phoneId, { rate: 1000, taxRate: 18 })], [{ mode: 'CASH', amount: 1180 }]));
+    expect(sale.status).toBe(400);
+    expect(JSON.stringify(sale.body)).toMatch(/own GSTIN/);
+    await t.db.customer.update({ where: { id: other.id }, data: { gstin: null } });
+  });
+
   it('a walk-in sale carries no buyer details', async () => {
     const { invoice } = await t.ok('POST', '/sales/checkout', ctx.token, checkoutBody(ctx.branch.id, ctx.walkIn.id, [line(phoneId, { rate: 1000, taxRate: 18 })], [{ mode: 'CASH', amount: 1180 }]));
     expect(invoice).toMatchObject({ buyerGstin: null, buyerAddress: null, reference: null });

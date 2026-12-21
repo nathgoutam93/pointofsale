@@ -89,6 +89,11 @@ export class SalesService {
     if (!this.customers.customerUsableAt(customer, input.branchId, businessSettings.customerScope)) {
       throw new BadRequestException('Customer does not belong to this branch');
     }
+    // Customers saved before GSTINs were checked against the business's own (the portal rejects
+    // a B2B invoice to the seller itself).
+    if (!customer.isWalkIn && customer.gstin && seller.gstin && customer.gstin.trim().toUpperCase() === seller.gstin.trim().toUpperCase()) {
+      throw new BadRequestException(`${customer.name}'s GSTIN is this branch's own GSTIN; correct it in Customers before billing them`);
+    }
     const walkInCustomerName = input.walkInCustomerName?.trim();
     const walkInCustomerPhone = input.walkInCustomerPhone?.trim();
     const invoiceCustomerName =

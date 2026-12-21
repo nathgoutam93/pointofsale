@@ -183,6 +183,18 @@ export function buildGstr1(input: {
   const reported = input.invoices.filter((inv) => inv.taxpayerType === 'REGULAR' && !inv.cancelled);
   const reportedReturns = input.returns.filter((ret) => ret.invoice.taxpayerType === 'REGULAR');
 
+  // The portal rejects a B2B invoice or credit note whose buyer GSTIN is the seller's own.
+  const toSelf = [
+    ...reported.filter((inv) => isB2b(inv) && inv.buyerGstin!.toUpperCase() === gstin.toUpperCase()).map((inv) => inv.invoiceNo),
+    ...reportedReturns.filter((ret) => isB2b(ret.invoice) && ret.invoice.buyerGstin!.toUpperCase() === gstin.toUpperCase()).map((ret) => ret.returnNo)
+  ];
+  if (toSelf.length > 0) {
+    problems.push({
+      severity: 'error',
+      message: `The buyer's GSTIN is this business's own GSTIN on ${toSelf.join(', ')}; the GST portal rejects these. Cancel the invoice (or credit note the sale) and bill the right customer.`
+    });
+  }
+
   // Lines missing what the HSN summary needs.
   const missingHsn = new Set<string>();
   const missingUqc = new Set<string>();

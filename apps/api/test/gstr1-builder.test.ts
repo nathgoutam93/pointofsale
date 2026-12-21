@@ -201,6 +201,16 @@ describe('GSTR-1 for registered buyers', () => {
     expect(summary.b2b.map((row) => [row.ctin, row.inum])).toEqual([[BUYER, shipped.invoiceNo], [OTHER_BUYER, local.invoiceNo]]);
   });
 
+  it("reports an error for a B2B invoice or credit note to the seller's own GSTIN", () => {
+    const toSelf = invoice({ buyerGstin: GSTIN.toLowerCase() });
+    const fine = invoice({ buyerGstin: '27AAAAA0000A1Z5' });
+    const note: Gstr1Return = { returnNo: 'CN/2627/00001', documentSeries: 'CN', createdAt: at(6), totalAmount: 118, invoice: toSelf, lines: [{ saleLine: toSelf.lines[0], qty: 1, taxable: 100, cgst: 9, sgst: 9, igst: 0 }] };
+    const { problems } = build([toSelf, fine], [note]);
+    expect(problems).toEqual([{ severity: 'error', message: expect.stringContaining(`${toSelf.invoiceNo}, CN/2627/00001`) }]);
+    expect(problems[0].message).not.toContain(fine.invoiceNo);
+    expect(build([fine]).problems).toEqual([]);
+  });
+
   it('reports credit notes for their invoices under their GSTIN (CDNR)', () => {
     const sale = invoice({ buyerGstin: BUYER, lines: [line({ qty: 2, taxable: 200, cgst: 18, sgst: 18 })] });
     const returns: Gstr1Return[] = [
