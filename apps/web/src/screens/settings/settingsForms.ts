@@ -30,6 +30,7 @@ export type BusinessSettingsForm = {
   hsnMinDigits: 4 | 6;
   /** Days; empty for no limit. */
   returnWindowDays: string;
+  cancelWithinDays: string;
   roundOffMode: "NONE" | "NEAREST_1" | "NEAREST_050";
   allowNegativeStock: boolean;
   bank: BankDetailsForm;

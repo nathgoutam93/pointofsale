@@ -214,7 +214,7 @@ export { CASH_IN_REASONS, CASH_OUT_REASONS, cashMovementSchema, EXPENSE_CATEGORI
 export { ITEM_IMPORT_COLUMNS, itemImportResultSchema, itemImportRowSchema, type ItemImportField, batchStockSchema, itemGroupDetailSchema, itemGroupSchema, itemSchema, itemWithSaleUomsSchema, lowStockSchema, onHandSchema } from './contract/inventory.js';
 export { purchaseReturnSchema, supplierAccountSchema, supplierPaymentSchema, supplierSchema, type PurchaseReturn } from './contract/purchases.js';
 export type { SupplierAccount } from './contract/purchases.js';
-export { auditEventSchema, reportDetailSchema, salesExportQuerySchema } from './contract/reports.js';
+export { auditEventSchema, gstFilingSchema, reportDetailSchema, salesExportQuerySchema } from './contract/reports.js';
 
 export const appContract = c.router({
   gst: gstRoutes,

@@ -9,6 +9,8 @@ const ACTIONS: Record<string, string> = {
   ITEM_PRICE_CHANGED: "Price or tax changed",
   ITEM_REMOVED: "Item removed",
   SALE_CANCELLED: "Bill cancelled",
+  GSTR1_MARKED_FILED: "GSTR-1 marked filed",
+  GSTR1_UNMARKED_FILED: "GSTR-1 unmarked as filed",
   RETURN_MADE: "Credit note",
   WALLET_ADJUSTED: "Wallet corrected",
   STOCK_ADJUSTED: "Stock adjusted",

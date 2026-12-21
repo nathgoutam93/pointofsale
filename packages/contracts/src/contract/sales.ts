@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import {
   c,
+  cancelRefundModeSchema,
   compositionCategorySchema,
   discountScopeSchema,
   discountTypeSchema,
@@ -142,6 +143,11 @@ const saleInvoiceSchema = z.object({
   cancelledAt: z.string().datetime().nullable().optional(),
   cancelledByName: z.string().nullable().optional(),
   cancelReason: z.string().nullable().optional(),
+  /** On a cancelled bill: what went back to the wallet, and what was refunded and how (WALLET: kept as an advance). */
+  cancelWalletRestored: moneySchema.default(0),
+  cancelRefundAmount: moneySchema.default(0),
+  cancelRefundMode: cancelRefundModeSchema.nullable().default(null),
+  cancelRefundReference: z.string().nullable().default(null),
   taxpayerType: taxpayerTypeSchema.default('REGULAR'),
   documentType: gstDocumentTypeSchema.default('TAX_INVOICE'),
   compositionCategory: compositionCategorySchema.nullable().default(null),
@@ -296,13 +302,46 @@ export const salesRoutes = c.router({
     responses: { 200: z.object({ invoice: saleInvoiceWithLinesSchema, receipt: receiptSchema }) }
   },
   /**
-   * Admins, and cashiers allowed to: cancel an unpaid DRAFT invoice on the day it was made and
-   * put its stock back. Later, the way out is a return (credit note).
+   * Whether this user may cancel the bill now (cancellationCheck), and the money on it: what was
+   * paid from the wallet (goes back there) and what is to be refunded or kept as an advance.
+   */
+  cancellation: {
+    method: 'GET',
+    path: '/sales/:id/cancellation',
+    responses: {
+      200: z.object({
+        allowed: z.boolean(),
+        reason: z.string().nullable(),
+        /** Offer a credit note instead. */
+        creditNoteInstead: z.boolean(),
+        /** Past the 11th of the next month: the admin confirms the month's GSTR-1 isn't filed yet. */
+        confirmNotFiled: z.boolean(),
+        /** YYYY-MM of the bill. */
+        period: z.string(),
+        walletPaid: moneySchema,
+        /** Paid in cash, card or UPI: refunded or kept as an advance (refundMode). */
+        refundable: moneySchema,
+        /** A customer on file, who can keep it as an advance. */
+        advanceAllowed: z.boolean()
+      })
+    }
+  },
+  /**
+   * Cancel a bill: it keeps its number with status CANCELLED, its stock goes back, and what was
+   * paid goes back (wallet payments to the wallet; the rest by refundMode). Cashiers allowed to
+   * cancel: unpaid bills on the day they were made. Admins: until the month's GSTR-1 is marked
+   * filed (confirming `gstr1NotFiled` once it is due); after that, a credit note.
    */
   cancel: {
     method: 'POST',
     path: '/sales/:id/cancel',
-    body: z.object({ reason: z.string().trim().min(3, 'Say why the bill is cancelled').max(200) }),
+    body: z.object({
+      reason: z.string().trim().min(3, 'Say why the bill is cancelled').max(200),
+      refundMode: cancelRefundModeSchema.optional(),
+      /** UPI or bank transfer: its reference (UTR). */
+      refundReference: z.string().trim().max(64).optional(),
+      gstr1NotFiled: z.boolean().optional()
+    }),
     responses: { 200: saleInvoiceWithLinesSchema }
   },
   list: {

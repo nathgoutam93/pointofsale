@@ -49,6 +49,8 @@ export const paymentModeSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET', 'CREDI
  * note to pay for replacement goods (paid with it as CREDIT_NOTE).
  */
 export const returnRefundModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'WALLET', 'REPLACEMENT']);
+/** Where the money paid on a cancelled bill goes (the part paid from the wallet always goes back there). */
+export const cancelRefundModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'WALLET']);
 export const invoiceStatusSchema = z.enum(['DRAFT', 'SETTLED', 'PARTIALLY_SETTLED', 'CANCELLED']);
 export const stockTxnTypeSchema = z.enum([
   'OPENING',
@@ -66,7 +68,7 @@ export const stockTxnTypeSchema = z.enum([
 /** How a supplier was paid. */
 export const supplierPaymentModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']);
 export const stockTransferStatusSchema = z.enum(['IN_TRANSIT', 'RECEIVED', 'CANCELLED']);
-export const walletTxnTypeSchema = z.enum(['TOPUP', 'DEBIT_SALE', 'REFUND_RETURN', 'ADJUSTMENT']);
+export const walletTxnTypeSchema = z.enum(['TOPUP', 'DEBIT_SALE', 'REFUND_RETURN', 'ADJUSTMENT', 'REFUND_CANCEL']);
 export const taxModeSchema = z.enum(['INCLUSIVE', 'EXCLUSIVE']);
 /** SHARED: customers and wallets work at every branch. BRANCH: only at the branch that created them. */
 export const customerScopeSchema = z.enum(['SHARED', 'BRANCH']);

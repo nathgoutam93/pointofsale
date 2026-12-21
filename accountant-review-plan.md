@@ -347,3 +347,24 @@ entries. No deletion job. No manual clearing.
   - Supplier balance: already came down by returns; unchanged.
   - Tests: GSTR-1 identical before and after two returns, numbering and fields in
     `suppliers.test.ts`; `debitNote.test.ts`; e2e `suppliers.spec.ts` shows the printed note.
+- 2026-12-21: item 6, invoice cancellation:
+  - Rule in `apps/api/src/sales/cancellation.ts` (`cancellationRule`), served by
+    `GET /sales/:id/cancellation` so the Sales screen shows Cancel Invoice or Make Credit Note
+    (which opens Credit Notes on that bill, `/returns?invoice=`).
+  - `GstFiling` (GSTIN, GSTR1, month, who), marked and undone on the GSTR-1 screen
+    (`/gst/filings`), audited. A month can't be marked before it ends.
+  - Admins: until the month is marked filed; after the 11th of the next month they tick "not filed
+    yet" (in the activity log). `BusinessSettings.cancelWithinDays` for a stricter limit.
+    Cashiers: unchanged (unpaid, same day).
+  - Paid bills: wallet part back to the wallet (`WalletTxnType.REFUND_CANCEL`); cash/card/UPI part
+    refunded (cash from the canceller's open register, counted in its expected cash and in a
+    fallback copy's baseline; UPI or bank with a reference) or kept as an advance. Stored on the
+    invoice (`cancelRefundAmount`, `cancelRefundMode`, …). Migration
+    `20261221180000_invoice_cancellation`.
+  - Refused, with the way out: bills with credit notes, paid by a credit note or taken off by
+    one (credit note); paid by a customer receipt (cancel the receipt first). Not offline.
+  - Decided while building: a card payment is refunded as UPI or bank transfer (or cash); there
+    is no card reversal in the app. Reports' "collected by mode" still counts payments on bills
+    later cancelled (it is money taken); the refund shows in the register.
+  - Tests: `cancellation.test.ts` (rule incl. the 1 Oct / 11 Nov example, API), reworked cashier
+    test in `checkout.test.ts`, e2e `cancel.spec.ts`.

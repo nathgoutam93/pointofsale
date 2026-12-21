@@ -93,6 +93,15 @@ const gstPeriodQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' }),
   to: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' })
 });
+/** A month's GSTR-1 marked filed on the portal. */
+export const gstFilingSchema = z.object({
+  id: z.string().uuid(),
+  gstin: z.string(),
+  returnType: z.string(),
+  period: z.string(),
+  filedAt: z.string().datetime(),
+  filedByName: z.string()
+});
 const compositionTotalsSchema = z.object({ turnover: z.number(), taxBase: z.number(), cgst: z.number(), sgst: z.number() });
 const compositionReturnSchema = z.object({
   gstin: z.string(),
@@ -149,6 +158,27 @@ export const gstRoutes = c.router({
         problems: z.array(z.object({ severity: z.enum(['error', 'warning']), message: z.string() }))
       })
     }
+  },
+  /** The months a GSTIN's GSTR-1 is marked filed, newest first. */
+  filings: {
+    method: 'GET',
+    path: '/gst/filings',
+    query: z.object({ gstin: gstinSchema }),
+    responses: { 200: z.array(gstFilingSchema) }
+  },
+  /** Admins: mark GSTR-1 filed for the months from..to (a quarter marks its three). Its bills can't be cancelled then. */
+  markFiled: {
+    method: 'POST',
+    path: '/gst/filings',
+    body: gstPeriodQuerySchema,
+    responses: { 201: z.array(gstFilingSchema) }
+  },
+  /** Admins: undo a month marked filed by mistake. */
+  unmarkFiled: {
+    method: 'POST',
+    path: '/gst/filings/unmark',
+    body: z.object({ gstin: gstinSchema, period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' }) }),
+    responses: { 200: z.object({ removed: z.boolean() }) }
   },
   gstins: {
     method: 'GET',

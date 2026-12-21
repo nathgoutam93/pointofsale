@@ -16,6 +16,7 @@ export const businessSettingsSelect = {
   timezone: true,
   hsnMinDigits: true,
   returnWindowDays: true,
+  cancelWithinDays: true,
   roundOffMode: true,
   allowNegativeStock: true,
   scaleBarcode: true,

@@ -37,6 +37,11 @@ export function useBusinessSettingsMutations({
       if (returnWindowDays !== null && (!Number.isInteger(returnWindowDays) || returnWindowDays < 0 || returnWindowDays > 3650)) {
         throw new Error("Credit note window must be a whole number of days, or empty for no limit.");
       }
+      const cancelWithinText = businessForm.cancelWithinDays.trim();
+      const cancelWithinDays = cancelWithinText === "" ? null : Number(cancelWithinText);
+      if (cancelWithinDays !== null && (!Number.isInteger(cancelWithinDays) || cancelWithinDays < 0 || cancelWithinDays > 3650)) {
+        throw new Error("Days to cancel bills must be a whole number, or empty to allow until GSTR-1 is filed.");
+      }
       const bankDetails = bankDetailsFromForm(businessForm.bank);
       if ((businessForm.printBankDetails || businessForm.printPaymentQr) && !bankDetails) {
         throw new Error("Enter a bank account or UPI ID to print it on bills.");
@@ -54,6 +59,7 @@ export function useBusinessSettingsMutations({
           timezone: businessForm.timezone,
           hsnMinDigits: businessForm.hsnMinDigits,
           returnWindowDays,
+          cancelWithinDays,
           roundOffMode: businessForm.roundOffMode,
           allowNegativeStock: businessForm.allowNegativeStock,
           bankDetails,

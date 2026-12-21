@@ -1,6 +1,7 @@
 import { formatReceiptDate } from "../../lib/receiptFormat";
 import { inr } from "../route-helpers";
 import { formatQtyLabel, getSaleQtyLabel, isOverdue } from "./salesFormat";
+import { CANCEL_REFUND_WORDS } from "./useInvoiceActions";
 import type { CurrentInvoice, InvoiceReceipt, PaymentMode, SaleLine } from "./types";
 
 /** The bill on show: who and what it is for, its lines and totals, its payments and receipts. */
@@ -91,6 +92,15 @@ export function InvoiceDetailsCard({
               {currentInvoice.cancelReason}
               {currentInvoice.cancelledByName ? <span className="text-slate-500"> · by {currentInvoice.cancelledByName}</span> : null}
             </dd>
+            {Number(currentInvoice.cancelWalletRestored ?? 0) > 0 ? (
+              <dd className="mt-0.5 text-xs text-slate-600">{inr(Number(currentInvoice.cancelWalletRestored))} back to the wallet</dd>
+            ) : null}
+            {Number(currentInvoice.cancelRefundAmount ?? 0) > 0 ? (
+              <dd className="mt-0.5 text-xs text-slate-600">
+                {inr(Number(currentInvoice.cancelRefundAmount))} {CANCEL_REFUND_WORDS[currentInvoice.cancelRefundMode ?? "CASH"]}
+                {currentInvoice.cancelRefundReference ? ` (${currentInvoice.cancelRefundReference})` : ""}
+              </dd>
+            ) : null}
           </div>
         ) : null}
       </dl>

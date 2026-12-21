@@ -475,6 +475,16 @@ invoice to a registered buyer is refused after 30 November following that invoic
 year (Section 34(2)). On a fallback counter the other bills are left alone and only cash is
 refunded.
 
+Cancelling a bill (Sales → Cancel Invoice): it keeps its number with status Cancelled (GSTR-1
+lists it as cancelled), its stock goes back, and what was paid goes back: wallet payments to the
+wallet, the rest refunded in cash (from the canceller's open register), by UPI or bank transfer,
+or kept as an advance. Cashiers allowed to cancel: unpaid bills on the day they were made.
+Admins: any bill until its month's GSTR-1 is marked filed (GST Returns → GSTR-1 → Mark as Filed),
+confirming it isn't filed yet once the 11th of the next month has passed; a business can set a
+stricter limit in days. A filed month's bills, bills with credit notes, and bills paid by a credit
+note offer "Make Credit Note" instead; a bill paid by a customer receipt needs the receipt
+cancelled first. Marking and unmarking a month filed are in the activity log.
+
 Purchase returns (a purchase's details on Purchases, "Save Purchase Return"): the goods leave
 the branch's stock, the GST comes off input tax credit in GSTR-3B, and the value comes off what
 the supplier is owed (shown as "Debit note" in their statement). Each prints as an A4 debit note

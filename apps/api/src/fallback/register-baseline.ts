@@ -8,7 +8,8 @@ export function registerBaselineSql(counterId: string) {
   const topup = (mode: string) => sum('WalletTxn', 'amount', `AND "type" = 'TOPUP' AND "paymentMode" = '${mode}'`);
   const columns = {
     cashSales: `(${payment('CASH')} + ${received('CASH')})`, cashTopups: topup('CASH'),
-    cashRefunds: sum('ReturnInvoice', 'refundAmount', `AND "refundMode" = 'CASH'`),
+    // Credit note refunds, and cash given back on bills cancelled on this register.
+    cashRefunds: `(${sum('ReturnInvoice', 'refundAmount', `AND "refundMode" = 'CASH'`)} + COALESCE((SELECT SUM("cancelRefundAmount") FROM "SaleInvoice" WHERE "cancelRegisterSessionId" = r."id" AND "cancelRefundMode" = 'CASH'), 0)::numeric(14,2))`,
     cashPaidOut: sum('SupplierPayment', 'amount'),
     cashIn: sum('CashMovement', 'amount', `AND "type" = 'CASH_IN'`),
     cashOut: sum('CashMovement', 'amount', `AND "type" = 'CASH_OUT'`),

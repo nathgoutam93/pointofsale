@@ -62,6 +62,8 @@ enum WalletTxnType {
   DEBIT_SALE
   REFUND_RETURN
   ADJUSTMENT
+  /// Paid back on a cancelled bill: what was paid from the wallet, and an advance kept.
+  REFUND_CANCEL
 }
 
 enum StockTxnType {
@@ -231,6 +233,9 @@ model BusinessSettings {
   /// Cashiers may take goods back up to this many days after the sale (calendar days in the
   /// business time zone; 0 is the same day only). Null: no limit. Admins are never limited.
   returnWindowDays          Int?
+  /// Admins may cancel a bill only this many days after it was made (calendar days in the business
+  /// time zone), on top of the GSTR-1 rule. Null: until its month's GSTR-1 is marked filed.
+  cancelWithinDays          Int?
   /// Rounds each bill's total (see SaleInvoice.roundOff).
   roundOffMode              RoundOffMode  @default(NONE)
   /// When the stock count is wrong: let admins (and cashiers given SELL_PAST_STOCK) sell more
@@ -373,28 +378,29 @@ model Counter {
 }
 
 model RegisterSession {
-  id               String            @id @default(uuid())
-  userId           String
-  user             User              @relation(fields: [userId], references: [id])
-  branchId         String
-  branch           Branch            @relation(fields: [branchId], references: [id])
+  id                String            @id @default(uuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id])
+  branchId          String
+  branch            Branch            @relation(fields: [branchId], references: [id])
   /// The counter this session runs on. At most one open session per counter.
-  counterId        String
-  counter          Counter           @relation(fields: [counterId], references: [id])
-  openingBalance   Decimal           @db.Decimal(14, 2)
+  counterId         String
+  counter           Counter           @relation(fields: [counterId], references: [id])
+  openingBalance    Decimal           @db.Decimal(14, 2)
   /// Cash counted in the drawer at close.
-  closingBalance   Decimal?          @db.Decimal(14, 2)
+  closingBalance    Decimal?          @db.Decimal(14, 2)
   /// Opening balance + cash taken − cash refunded on this register, worked out at close.
-  expectedCash     Decimal?          @db.Decimal(14, 2)
+  expectedCash      Decimal?          @db.Decimal(14, 2)
   /// closingBalance − expectedCash (negative means cash is short).
-  cashDifference   Decimal?          @db.Decimal(14, 2)
-  openedAt         DateTime          @default(now())
-  closedAt         DateTime?
-  createdAt        DateTime          @default(now())
-  payments         Payment[]
-  returns          ReturnInvoice[]
-  walletTxns       WalletTxn[]
-  customerReceipts CustomerReceipt[]
+  cashDifference    Decimal?          @db.Decimal(14, 2)
+  openedAt          DateTime          @default(now())
+  closedAt          DateTime?
+  createdAt         DateTime          @default(now())
+  payments          Payment[]
+  returns           ReturnInvoice[]
+  walletTxns        WalletTxn[]
+  customerReceipts  CustomerReceipt[]
+  cancelledInvoices SaleInvoice[]
 
   @@index([userId, closedAt])
   @@index([branchId, closedAt])
@@ -646,75 +652,86 @@ model BatchStock {
 }
 
 model SaleInvoice {
-  id                     String                      @id @default(uuid())
-  branchId               String
-  branch                 Branch                      @relation(fields: [branchId], references: [id])
-  invoiceNo              String                      @unique
+  id                      String                      @id @default(uuid())
+  branchId                String
+  branch                  Branch                      @relation(fields: [branchId], references: [id])
+  invoiceNo               String                      @unique
   /// Sent by the POS with each checkout so a retried request returns this invoice instead of creating another.
-  idempotencyKey         String?                     @unique
-  customerId             String
-  customer               Customer                    @relation(fields: [customerId], references: [id])
-  customerName           String
-  customerPhone          String?
+  idempotencyKey          String?                     @unique
+  customerId              String
+  customer                Customer                    @relation(fields: [customerId], references: [id])
+  customerName            String
+  customerPhone           String?
   /// The buyer's GSTIN and billing address when they are registered, as at the sale (from the
   /// customer); such a bill goes in GSTR-1's B2B section.
-  buyerGstin             String?
-  buyerAddress           String?
+  buyerGstin              String?
+  buyerAddress            String?
   /// The buyer's order or reference number, printed on the bill.
-  reference              String?
+  reference               String?
   /// When what is owed on this bill is due: the sale's date plus the customer's payment terms,
   /// as they were then; null when the customer had none. Overdue once past it with money owed.
-  dueDate                DateTime?
-  status                 InvoiceStatus
-  subTotal               Decimal                     @db.Decimal(14, 2)
-  discountTotal          Decimal                     @db.Decimal(14, 2)
-  orderDiscountAmount    Decimal                     @default(0) @db.Decimal(14, 2)
-  taxTotal               Decimal                     @db.Decimal(14, 2)
+  dueDate                 DateTime?
+  status                  InvoiceStatus
+  subTotal                Decimal                     @db.Decimal(14, 2)
+  discountTotal           Decimal                     @db.Decimal(14, 2)
+  orderDiscountAmount     Decimal                     @default(0) @db.Decimal(14, 2)
+  taxTotal                Decimal                     @db.Decimal(14, 2)
   /// taxTotal by kind; the sums of the lines' amounts.
-  cgstTotal              Decimal                     @default(0) @db.Decimal(14, 2)
-  sgstTotal              Decimal                     @default(0) @db.Decimal(14, 2)
-  igstTotal              Decimal                     @default(0) @db.Decimal(14, 2)
+  cgstTotal               Decimal                     @default(0) @db.Decimal(14, 2)
+  sgstTotal               Decimal                     @default(0) @db.Decimal(14, 2)
+  igstTotal               Decimal                     @default(0) @db.Decimal(14, 2)
   /// What the total was rounded by (the business's round-off setting): grandTotal is the sum of
   /// the lines' net amounts plus this. Lines, taxable values and GST are not rounded.
-  roundOff               Decimal                     @default(0) @db.Decimal(14, 2)
-  grandTotal             Decimal                     @db.Decimal(14, 2)
-  paidTotal              Decimal                     @db.Decimal(14, 2)
+  roundOff                Decimal                     @default(0) @db.Decimal(14, 2)
+  grandTotal              Decimal                     @db.Decimal(14, 2)
+  paidTotal               Decimal                     @db.Decimal(14, 2)
   /// Taken off what was still owed by returns on this bill before it was paid in full: the
   /// amount due is grandTotal - paidTotal - creditedTotal.
-  creditedTotal          Decimal                     @default(0) @db.Decimal(14, 2)
-  createdBy              String
-  createdByName          String
-  /// A cancelled bill (status CANCELLED): when, by whom and why. Bills can be cancelled only on
-  /// the day they were made, while nothing is paid; after that the way out is a return.
-  cancelledAt            DateTime?
-  cancelledBy            String?
-  cancelledByName        String?
-  cancelReason           String?
+  creditedTotal           Decimal                     @default(0) @db.Decimal(14, 2)
+  createdBy               String
+  createdByName           String
+  /// A cancelled bill (status CANCELLED): when, by whom and why. Admins may cancel while the
+  /// bill's month isn't marked filed in GSTR-1 (GstFiling); cashiers only unpaid bills on the day.
+  cancelledAt             DateTime?
+  cancelledBy             String?
+  cancelledByName         String?
+  cancelReason            String?
+  /// What was paid on a cancelled bill and where it went: the part paid from the wallet went
+  /// back there (cancelWalletRestored); the rest (cancelRefundAmount) was refunded in cash, by
+  /// UPI or bank transfer, or kept as an advance (WALLET). A cash refund comes out of the drawer
+  /// of the register it was given on.
+  cancelWalletRestored    Decimal                     @default(0) @db.Decimal(14, 2)
+  cancelRefundAmount      Decimal                     @default(0) @db.Decimal(14, 2)
+  cancelRefundMode        RefundMode?
+  cancelRefundReference   String?
+  cancelRegisterSessionId String?
+  cancelRegisterSession   RegisterSession?            @relation(fields: [cancelRegisterSessionId], references: [id])
   /// The business's GST registration type when the sale was made; never changes afterwards.
-  taxpayerType           TaxpayerType                @default(REGULAR)
-  documentType           GstDocumentType             @default(TAX_INVOICE)
-  compositionCategory    CompositionCategory?
+  taxpayerType            TaxpayerType                @default(REGULAR)
+  documentType            GstDocumentType             @default(TAX_INVOICE)
+  compositionCategory     CompositionCategory?
   /// The document series and financial year (start year, e.g. 2026 for 2026-27) of invoiceNo.
-  documentSeries         String?
-  fiscalYear             Int?
+  documentSeries          String?
+  fiscalYear              Int?
   /// The GSTIN the sale was made under and the selling branch's state, as at the sale.
-  sellerGstin            String?
-  sellerStateCode        String?
+  sellerGstin             String?
+  sellerStateCode         String?
   /// Where the goods went: the branch's state for a counter sale, another state when shipped there.
   /// It differs from sellerStateCode for an inter-state (IGST) sale. Null when the branch had no state.
-  placeOfSupplyStateCode String?
-  lines                  SaleInvoiceLine[]
-  discounts              Discount[]
-  payments               Payment[]
-  receipts               Receipt[]
-  returns                ReturnInvoice[]
-  receiptAllocations     CustomerReceiptAllocation[]
-  creditNoteAllocations  CreditNoteAllocation[]
-  createdAt              DateTime                    @default(now())
+  placeOfSupplyStateCode  String?
+  lines                   SaleInvoiceLine[]
+  discounts               Discount[]
+  payments                Payment[]
+  receipts                Receipt[]
+  returns                 ReturnInvoice[]
+  receiptAllocations      CustomerReceiptAllocation[]
+  creditNoteAllocations   CreditNoteAllocation[]
+  createdAt               DateTime                    @default(now())
 
   @@index([branchId, createdAt])
   @@index([customerId, createdAt])
   @@index([sellerGstin, createdAt])
+  @@index([cancelRegisterSessionId])
 }
 
 model SaleInvoiceLine {
@@ -1276,4 +1293,21 @@ model CreditNoteAllocation {
   @@index([returnInvoiceId])
   @@index([invoiceId])
   @@index([openingBalanceId])
+}
+
+/// A GST return marked as filed on the portal, for one GSTIN and month (a quarterly return marks
+/// each of its months). While a month's GSTR-1 is filed its invoices can't be cancelled: the way
+/// out is a credit note. Admins mark and unmark it (both in the activity log).
+model GstFiling {
+  id          String   @id @default(uuid())
+  gstin       String
+  /// GSTR1 for now.
+  returnType  String
+  /// YYYY-MM.
+  period      String
+  filedAt     DateTime @default(now())
+  filedBy     String
+  filedByName String
+
+  @@unique([gstin, returnType, period])
 }

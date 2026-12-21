@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Post, Query } from '@nestjs/common';
 import { appContract } from '@pos/contracts';
 import { requireAdminSession, RequestHeaders } from '../common/request-session';
 import { type Parsed, ZodValidationPipe } from '../validation/zod-validation.pipe';
@@ -12,6 +12,32 @@ export class GstController {
   gstins(@Headers() headers: RequestHeaders) {
     requireAdminSession(headers);
     return this.gst.listGstins();
+  }
+
+  @Get('/gst/filings')
+  filings(
+    @Query(new ZodValidationPipe(appContract.gst.filings.query)) query: Parsed<typeof appContract.gst.filings.query>,
+    @Headers() headers: RequestHeaders
+  ) {
+    requireAdminSession(headers);
+    return this.gst.listFilings(query.gstin);
+  }
+
+  @Post('/gst/filings')
+  markFiled(
+    @Body(new ZodValidationPipe(appContract.gst.markFiled.body)) body: Parsed<typeof appContract.gst.markFiled.body>,
+    @Headers() headers: RequestHeaders
+  ) {
+    return this.gst.markFiled(requireAdminSession(headers), body.gstin, body.from, body.to);
+  }
+
+  @Post('/gst/filings/unmark')
+  @HttpCode(200)
+  unmarkFiled(
+    @Body(new ZodValidationPipe(appContract.gst.unmarkFiled.body)) body: Parsed<typeof appContract.gst.unmarkFiled.body>,
+    @Headers() headers: RequestHeaders
+  ) {
+    return this.gst.unmarkFiled(requireAdminSession(headers), body.gstin, body.period);
   }
 
   @Get('/gst/gstr1')

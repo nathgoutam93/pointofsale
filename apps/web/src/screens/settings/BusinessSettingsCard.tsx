@@ -189,6 +189,21 @@ export function BusinessSettingsCard({
             </p>
           </div>
           <div>
+            <label className="text-sm text-slate-600" htmlFor="cancel-within-days">Admins cancel bills within (days)</label>
+            <input
+              id="cancel-within-days"
+              className="field mt-1"
+              inputMode="numeric"
+              placeholder="Until GSTR-1 is filed"
+              value={businessForm.cancelWithinDays}
+              onChange={(e) => setBusinessForm((prev) => ({ ...prev, cancelWithinDays: e.target.value }))}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Admins can cancel a bill until its month's GSTR-1 is marked filed (GST screen); after that, only a credit note.
+              Set a number of days to allow less. Cashiers cancel only unpaid bills on the day.
+            </p>
+          </div>
+          <div>
             <label className="text-sm text-slate-600">Customers</label>
             <select
               className="field mt-1"

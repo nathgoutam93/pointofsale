@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { invoiceDue, invoiceGstOf, returnLineAmounts, returnRoundOff, round2, sanitizeReceiptCss, splitReturn } from "@pos/contracts";
 import { api, apiErrorMessage, authHeaders, uploadSrc } from "../lib/api";
@@ -20,10 +21,12 @@ export function ReturnsPage() {
   const session = requireOperationalSession();
   const queryClient = useQueryClient();
 
-  const [createMode, setCreateMode] = useState(false);
+  // Opened from a bill on Sales (?invoice=…): straight to a new credit note on it.
+  const startOn = useSearch({ from: "/returns" }).invoice ?? "";
+  const [createMode, setCreateMode] = useState(!!startOn);
   const [selectedReturnId, setSelectedReturnId] = useState("");
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
-  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [invoiceSearch, setInvoiceSearch] = useState(startOn);
   const [refundMode, setRefundMode] = useState<ReturnRefundMode>("CASH");
   const [refundReference, setRefundReference] = useState("");
   // On a fallback counter the server is down: other bills can't be reached, and only cash is handed back.
@@ -130,6 +133,13 @@ export function ReturnsPage() {
     }
     return map;
   }, [customers.data]);
+
+  // The bill asked for, once the search finds it.
+  useEffect(() => {
+    if (!startOn || selectedInvoiceId) return;
+    const match = (sales.data ?? []).find((invoice) => invoice.invoiceNo === startOn && invoice.status !== "CANCELLED");
+    if (match) setSelectedInvoiceId(match.id);
+  }, [startOn, sales.data, selectedInvoiceId]);
 
   const selectedInvoice = useMemo(() => {
     if (!selectedInvoiceId) return null;

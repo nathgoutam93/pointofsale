@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gstStateLabel } from "@pos/contracts";
 import { api, apiErrorMessage, authHeaders } from "../../lib/api";
 import { Problems, ReportStatus, Table, type GstPeriod } from "./shared";
@@ -57,6 +57,7 @@ export function Gstr1View({ gstin, period }: { gstin: string; period: GstPeriod 
             </p>
           </div>
         ) : null}
+        <FilingStatus gstin={gstin} period={period} />
       </div>
 
       <Problems problems={data?.problems ?? []} />
@@ -133,5 +134,111 @@ export function Gstr1View({ gstin, period }: { gstin: string; period: GstPeriod 
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Each month of the period from..to (YYYY-MM). */
+function monthsOf(period: GstPeriod) {
+  const months: string[] = [];
+  let [year, month] = period.from.split("-").map(Number);
+  const [toYear, toMonth] = period.to.split("-").map(Number);
+  while ((year < toYear || (year === toYear && month <= toMonth)) && months.length < 12) {
+    months.push(`${year}-${String(month).padStart(2, "0")}`);
+    month += 1;
+    if (month > 12) [year, month] = [year + 1, 1];
+  }
+  return months;
+}
+
+/**
+ * Whether the period's GSTR-1 is marked filed. Once it is, its bills can't be cancelled, only
+ * credited; marking it is how the software knows (it can't see the portal).
+ */
+function FilingStatus({ gstin, period }: { gstin: string; period: GstPeriod }) {
+  const queryClient = useQueryClient();
+  const filings = useQuery({
+    queryKey: ["gst-filings", gstin],
+    enabled: !!gstin,
+    queryFn: async () => {
+      const res = await api.gst.filings({ query: { gstin }, extraHeaders: authHeaders() });
+      if (res.status !== 200) throw new Error("Failed to load which months are filed");
+      return res.body;
+    },
+  });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["gst-filings", gstin] });
+    void queryClient.invalidateQueries({ queryKey: ["sales-cancellation"] });
+  };
+  const mark = useMutation({
+    mutationFn: async () => {
+      const res = await api.gst.markFiled({ body: { gstin, ...period }, extraHeaders: authHeaders() });
+      if (res.status !== 201) throw new Error(apiErrorMessage(res.body, "Failed to mark it filed"));
+    },
+    onSuccess: refresh,
+  });
+  const unmark = useMutation({
+    mutationFn: async (month: string) => {
+      const res = await api.gst.unmarkFiled({ body: { gstin, period: month }, extraHeaders: authHeaders() });
+      if (res.status !== 200) throw new Error(apiErrorMessage(res.body, "Failed to undo it"));
+    },
+    onSuccess: refresh,
+  });
+  const months = monthsOf(period);
+  const filedBy = new Map((filings.data ?? []).map((row) => [row.period, row]));
+  const allFiled = months.length > 0 && months.every((month) => filedBy.has(month));
+  const error = (mark.error ?? unmark.error) as Error | null;
+
+  return (
+    <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm" data-testid="gstr1-filing">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold text-slate-700">Filed on the portal?</p>
+        {!allFiled ? (
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={mark.isPending}
+            onClick={() => {
+              if (window.confirm("Mark this GSTR-1 as filed? Its bills can then no longer be cancelled, only credited with a credit note.")) mark.mutate();
+            }}
+          >
+            Mark as Filed
+          </button>
+        ) : null}
+      </div>
+      <ul className="mt-2 space-y-1 text-slate-600">
+        {months.map((month) => {
+          const filed = filedBy.get(month);
+          return (
+            <li key={month} className="flex flex-wrap items-center gap-2">
+              <span className="tabular-nums">{month}</span>
+              {filed ? (
+                <>
+                  <span className="text-emerald-700">
+                    Filed · marked by {filed.filedByName} on {new Date(filed.filedAt).toLocaleDateString("en-IN")}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-brand-700 hover:underline"
+                    disabled={unmark.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Undo marking ${month} as filed? Its bills can be cancelled again.`)) unmark.mutate(month);
+                    }}
+                  >
+                    Undo
+                  </button>
+                </>
+              ) : (
+                <span>Not marked filed: admins can still cancel its bills.</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error ? (
+        <p className="mt-2 text-rose-700" role="alert">
+          {error.message}
+        </p>
+      ) : null}
+    </div>
   );
 }

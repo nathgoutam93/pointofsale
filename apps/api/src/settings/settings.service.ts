@@ -75,6 +75,7 @@ export class SettingsService {
     timezone?: string;
     hsnMinDigits?: number;
     returnWindowDays?: number | null;
+    cancelWithinDays?: number | null;
     roundOffMode?: 'NONE' | 'NEAREST_1' | 'NEAREST_050';
     allowNegativeStock?: boolean;
     scaleBarcode?: ScaleBarcode | null;
@@ -96,6 +97,7 @@ export class SettingsService {
           timezone: input.timezone,
           hsnMinDigits: input.hsnMinDigits,
           returnWindowDays: input.returnWindowDays,
+          cancelWithinDays: input.cancelWithinDays,
           roundOffMode: input.roundOffMode,
           allowNegativeStock: input.allowNegativeStock,
           scaleBarcode: input.scaleBarcode === null ? Prisma.DbNull : input.scaleBarcode,

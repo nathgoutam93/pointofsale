@@ -1,14 +1,17 @@
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { IconPrinter } from "../../components/icons";
 import { StatusBadge } from "../../components/StatusBadge";
+import { CancelInvoiceModal } from "./CancelInvoiceModal";
+import type { Cancellation, CancelInvoicePayload } from "./cancellation";
 import type { CurrentInvoice } from "./types";
 
 /** The bill on show's number and status, with Cancel Invoice, Print and Settle. */
 export function InvoiceToolbar({
   title,
   currentInvoice,
-  canCancelInvoice,
+  cancellation,
   cancelInvoice,
-  setMessage,
   printing,
   onPrint,
   asA4,
@@ -20,13 +23,12 @@ export function InvoiceToolbar({
 }: {
   title: string;
   currentInvoice: CurrentInvoice | null;
-  /** Whether the bill is an unpaid draft from today this user may cancel. */
-  canCancelInvoice: boolean;
+  /** Whether this user may cancel the bill now (null: they may not cancel bills, or it is loading). */
+  cancellation: Cancellation | null | undefined;
   cancelInvoice: {
     isPending: boolean;
-    mutate: (payload: { invoiceId: string; reason: string }) => void;
+    mutate: (payload: CancelInvoicePayload, options?: { onSuccess?: () => void }) => void;
   };
-  setMessage: (message: string) => void;
   printing: boolean;
   onPrint: () => void;
   /** The bill is shown (and printed) as an A4 invoice instead of on the branch's paper. */
@@ -39,6 +41,8 @@ export function InvoiceToolbar({
   pendingAmount: number;
   settlePending: boolean;
 }) {
+  const [cancelling, setCancelling] = useState(false);
+  const live = currentInvoice && currentInvoice.status !== "CANCELLED" ? cancellation : null;
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3 print:hidden">
       <div className="flex min-w-0 items-center gap-3">
@@ -48,25 +52,26 @@ export function InvoiceToolbar({
         {currentInvoice ? <StatusBadge status={currentInvoice.status} /> : null}
       </div>
       <div className="flex items-center gap-2" data-tour="sales-actions">
-        {canCancelInvoice ? (
-          <button
-            className="btn-danger"
-            disabled={cancelInvoice.isPending}
-            onClick={() => {
-              if (!currentInvoice) return;
-              const reason = window.prompt(
-                `Cancel ${currentInvoice.invoiceNo}? Nothing has been paid; its stock will be put back.\n\nWhy is it cancelled?`,
-              );
-              if (reason === null) return;
-              if (reason.trim().length < 3) {
-                setMessage("Say why the bill is cancelled.");
-                return;
-              }
-              cancelInvoice.mutate({ invoiceId: currentInvoice.id, reason: reason.trim() });
-            }}
-          >
+        {live?.allowed ? (
+          <button className="btn-danger" disabled={cancelInvoice.isPending} onClick={() => setCancelling(true)}>
             Cancel Invoice
           </button>
+        ) : null}
+        {live && !live.allowed && live.creditNoteInstead && currentInvoice ? (
+          // Why it can't be cancelled, and the way out: a credit note on it.
+          <Link to="/returns" search={{ invoice: currentInvoice.invoiceNo }} className="btn-secondary" title={live.reason ?? undefined}>
+            Make Credit Note
+          </Link>
+        ) : null}
+        {cancelling && live?.allowed && currentInvoice ? (
+          <CancelInvoiceModal
+            invoiceNo={currentInvoice.invoiceNo}
+            invoiceId={currentInvoice.id}
+            check={live}
+            pending={cancelInvoice.isPending}
+            onCancel={(payload) => cancelInvoice.mutate(payload, { onSuccess: () => setCancelling(false) })}
+            onClose={() => setCancelling(false)}
+          />
         ) : null}
         <button
           className={asA4 ? "btn-primary" : "btn-secondary"}

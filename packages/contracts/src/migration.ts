@@ -17,6 +17,7 @@ export const MIGRATION_TABLES = [
   'BusinessSettings',
   'DocumentSequence',
   'TaxpayerTypeChange',
+  'GstFiling',
   'User',
   'UserBranchAccess',
   'Counter',

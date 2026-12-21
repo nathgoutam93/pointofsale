@@ -5,6 +5,8 @@ import { round2, toNumber } from '../common/numbers';
 import { financialYearStart } from '@pos/contracts';
 import { localDate, startOfLocalDay } from '../reports/zoned-dates';
 import { SettingsService } from '../settings/settings.service';
+import { AuditService } from '../common/audit.service';
+import type { SessionUser } from '../common/types';
 import { buildGstr1, type Gstr1Invoice, type Gstr1Line } from './gstr1';
 import { buildGstr3b } from './gstr3b';
 import { buildComposition } from './composition';
@@ -123,12 +125,67 @@ function assertMonthOrQuarter(from: string, to: string) {
   }
 }
 
+/** Each month (YYYY-MM) from one to another, both included. */
+function monthsBetween(from: string, to: string) {
+  const months: string[] = [];
+  let [year, month] = from.split('-').map(Number);
+  const [toYear, toMonth] = to.split('-').map(Number);
+  while ((year < toYear || (year === toYear && month <= toMonth)) && months.length <= 12) {
+    months.push(`${year}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month > 12) [year, month] = [year + 1, 1];
+  }
+  return months;
+}
+
 @Injectable()
 export class GstService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly settings: SettingsService
+    private readonly settings: SettingsService,
+    private readonly audit: AuditService
   ) {}
+
+  /** The months a GSTIN's GSTR-1 is marked filed, newest first. */
+  async listFilings(gstin: string) {
+    const rows = await this.prisma.gstFiling.findMany({ where: { gstin, returnType: 'GSTR1' }, orderBy: { period: 'desc' } });
+    return rows.map(({ filedBy: _filedBy, ...row }) => ({ ...row, filedAt: row.filedAt.toISOString() }));
+  }
+
+  /**
+   * Marks GSTR-1 filed for each month from..to (a quarter marks its three): its bills can't be
+   * cancelled from then on, only credited. Months already marked stay as they were.
+   */
+  async markFiled(session: SessionUser, gstin: string, from: string, to: string) {
+    const periods = monthsBetween(from, to);
+    if (periods.length === 0 || periods.length > 3) throw new BadRequestException('Mark a month or a quarter at a time');
+    const { timezone } = await this.settings.ensureBusinessSettings();
+    const now = localDate(new Date(), timezone);
+    const thisMonth = `${now.year}-${String(now.month).padStart(2, '0')}`;
+    if (periods.some((period) => period >= thisMonth)) throw new BadRequestException("A month's GSTR-1 is filed after the month ends");
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: session.userId }, select: { username: true } });
+    await this.prisma.$transaction(async (tx) => {
+      for (const period of periods) {
+        const existing = await tx.gstFiling.findUnique({ where: { gstin_returnType_period: { gstin, returnType: 'GSTR1', period } } });
+        if (existing) continue;
+        await tx.gstFiling.create({ data: { gstin, returnType: 'GSTR1', period, filedBy: session.userId, filedByName: user.username } });
+        await this.audit.record(session, { action: 'GSTR1_MARKED_FILED', entityType: 'GstFiling', summary: `Marked GSTR-1 for ${gstin}, ${period} as filed`, details: { gstin, period } }, tx);
+      }
+    });
+    const marked = await this.prisma.gstFiling.findMany({ where: { gstin, returnType: 'GSTR1', period: { in: periods } }, orderBy: { period: 'desc' } });
+    return marked.map(({ filedBy: _filedBy, ...row }) => ({ ...row, filedAt: row.filedAt.toISOString() }));
+  }
+
+  /** Undoes a month marked filed by mistake; its bills can be cancelled again. */
+  async unmarkFiled(session: SessionUser, gstin: string, period: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.gstFiling.deleteMany({ where: { gstin, returnType: 'GSTR1', period } });
+      if (count > 0) {
+        await this.audit.record(session, { action: 'GSTR1_UNMARKED_FILED', entityType: 'GstFiling', summary: `Unmarked GSTR-1 for ${gstin}, ${period} as filed`, details: { gstin, period } }, tx);
+      }
+      return { removed: count > 0 };
+    });
+  }
 
   /** GSTINs there is something to file for: branches', the business's, and any on past sales. */
   async listGstins() {
