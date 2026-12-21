@@ -1,0 +1,281 @@
+# Accountant review: plan
+
+Written 2026-12-21 from the accountant's review ("Billing software – changes required", 18
+points). Each item gives the points it covers, why it matters, what exists today, what to do and
+when it is done. Items are in the order to build them. Points this plan rejects or changes are
+marked **Changed from the request**, with the reason; tell the accountant before building them.
+
+How to pick one up:
+1. Read the item and the files it names; check them first, as paths may have moved.
+2. Keep the suites green: `pnpm --filter @pos/api test`, `pnpm --filter @pos/contracts test`,
+   `pnpm -r typecheck`.
+3. Any new document or money movement must also work on the fallback counter, or the fallback
+   counter must refuse it clearly (see "Fallback counter" in the README and `apps/api/src/fallback`).
+4. Tick items off here and add a line to the progress log at the end.
+
+---
+
+## Decisions needed first
+
+- **Unregistered buyer label (point 4):** the accountant didn't settle on "Cash Sale" or
+  "Cash/Bank Sale". Both are wrong for UPI, card and credit bills. Proposed: print no name, with
+  the line "Unregistered buyer (B2C)", unless a name was typed. Needed for item 3.
+- **Where a credit note's value goes (point 3):** proposed: (a) first off what the customer owes,
+  as today; (b) the rest goes to cash/UPI refund, the customer's advance (item 2), or a
+  replacement bill. Needed for item 3.
+- **When an invoice stops being cancellable (point 1):** proposed: once the GSTR-1 for its month
+  is marked filed. A business setting may make that sooner, never later. Needed for item 6.
+- **Receipt allocation (point 10):** proposed: oldest bill first, automatically, with an optional
+  "pick bills" mode. The accountant asked for no bill-by-bill allocation; this keeps that for the
+  user while due dates and ageing stay right. Needed for item 2.
+- **Activity history (point 17):** proposed: hide entries older than 90 days by default and never
+  delete them. Needed for item 9.
+
+---
+
+## 1. GSTR-1 JSON: prove it uploads (point 12)
+
+**Why:** if the JSON fails on the portal, GST users can't use the software; nothing else in this
+plan matters to them until it works.
+
+**Today:** `apps/api/src/gst/gstr1.ts` builds B2B, B2CS, B2CL (₹1 lakh threshold), CDNR, CDNUR,
+nil, HSN (B2B/B2C tables) and the document summary. Nothing stops a buyer GSTIN that equals the
+seller's own, which the portal rejects and is the likely cause of the failed upload.
+
+**Do:**
+- Refuse a customer GSTIN equal to any of the business's own GSTINs (customers service and
+  `BuyerFields.tsx` at checkout). Validate the GSTIN checksum there too, if not done already.
+- In `gstr1.ts`, report an error problem for any B2B invoice or CDNR note whose buyer GSTIN is
+  the seller's GSTIN (for invoices made before the check).
+- Test on a separate test business, not a live GSTIN. Uploading to a live GSTIN saves the test
+  data in that business's real GSTR-1 draft; if that happens, reset or delete it on the portal
+  before filing.
+- Test set: 2–3 B2B invoices to a different valid GSTIN (one inter-state), B2CS bills, one B2CL
+  bill over ₹1 lakh inter-state, one credit note against a B2B invoice, one cancelled invoice.
+  Upload; if it fails, download the error file and open it in the GST Offline Utility.
+- Fix what the error file shows; add each case as a test in `apps/api/test`.
+
+**Done when:** a JSON from the test business uploads without errors, the own-GSTIN check is in,
+and the accountant has seen the result.
+
+---
+
+## 2. Party receipts and ledger (point 10)
+
+**Why:** the accountant's main requirement. Wholesale and grocery customers buy on credit across
+many bills and pay in lumps.
+
+**Today:**
+- `receivables.service.ts` has the customer account, ageing, statement by period and statement
+  by email. There are credit limits and payment terms.
+- Money comes in only against one bill: `POST /sales/:id/settle`. There is no receipt from a
+  party.
+- The wallet (`WalletAccount`, `/customers/:id/wallet/topup`) is prepaid credit. Don't use it
+  for this (the accountant was explicit, and mixing them double-counts).
+
+**Do:**
+- New model `CustomerReceipt`:
+  - **Fields:** receiptNo (new `DocumentKind` RECEIPT, per financial year), branch, customer,
+    amount, mode (cash/UPI/card/bank/cheque), reference, note (free text: invoice refs, cheque
+    no., who collected), createdBy, registerSessionId for cash, and unallocated amount.
+  - **Allocation:** writes ordinary `Payment` rows on each bill it pays, with a `receiptId` link.
+    `paidTotal`, status, due and ageing then keep working unchanged.
+  - **Default:** oldest bill first. Optional "pick bills" mode. Any excess stays unallocated as
+    the customer's advance and is used first on their next credit bill.
+- **Opening balance:** a dated amount per customer for khata moving off paper. It is shown on the
+  statement and paid first by receipts.
+- **API:** `POST /customers/:id/receipts`, `GET /customers/:id/receipts`, and cancelling a
+  receipt (admin, with reason; reverses its payments; audited).
+- **Statement:** lists bills, credit notes, receipts and the opening balance with a running
+  balance. Add a printable A4 layout next to the existing email.
+- **UI:** "Receive payment" on the customer card and the customer list. Show outstanding after
+  the receipt before saving. Print or share the receipt.
+- **Cash:** cash receipts count in the register session and in closing the register.
+- **Fallback counter:** refuse receipts there at first, with a clear message. Revisit later.
+
+**Done when:** the accountant's example works end to end: five ₹20,000 bills, a ₹20,000 receipt,
+statement showing ₹80,000. Partial and excess receipts work, cancelling a receipt restores the
+bills, and the register totals include cash receipts.
+
+---
+
+## 3. Credit notes replace "returns" (points 2, 3, 4)
+
+**Why:** "Return" is confused with GST returns. A credit note need not mean money went back, and
+the printed one lacks fields GST requires.
+
+**Today:**
+- `ReturnInvoice` already numbers credit notes per series and year, and splits the value into
+  `dueAdjusted` and `refundAmount`.
+- Refund mode is CASH or WALLET only (`returns.service.ts:78`).
+- The printout (`returnReceiptDocument` in `packages/contracts/src/receiptDocuments.ts`) is
+  titled REFUND/RETURN and shows refund mode and total refund.
+- Unregistered bills print the customer named "Walk In Customer"
+  (`customers.service.ts:49`).
+
+**Do:**
+- **Rename everywhere a user sees it:** Returns → Credit Notes, "New Return" → "New Credit Note",
+  reports, tour (`apps/web/src/tour/tours.ts`), exports column names. Keep "Goods returned" as one
+  of the reasons, alongside price correction and damaged.
+- **Settling the value:** first off what is owed (as now). For the rest, the user picks:
+  refund (cash/UPI/bank), keep as the customer's advance (item 2's unallocated balance, not the
+  wallet), or replacement. Replacement saves the credit note and opens a new sale prefilled with
+  the returned lines, settled from the credit.
+- **Printed credit note** (Rule 53(1A)):
+  - Title "CREDIT NOTE", note no. and date, original invoice no. and date.
+  - Supplier name, address and GSTIN. Buyer name, address and GSTIN when registered.
+  - Lines with taxable value, rate and tax, then "Total".
+  - No refund mode or refund lines on the document. Those stay on screen and in the register.
+- **Time limit** (Section 34(2)): refuse, or warn admins, when a credit note against a registered
+  buyer's invoice is made after 30 November following the invoice's financial year.
+- **Unregistered buyer label** (per the decision above): print no name unless typed; no
+  "Walk-in", no "Cash Sale". Apply to invoices too, not just credit notes. Rename the stored
+  record to "Unregistered buyer" in a migration.
+- **Unregistered buyer details:** for a sale of ₹50,000 or more to an unregistered buyer, require
+  name, address and state at checkout (Rule 46).
+
+**Done when:** no screen or print says "Return/Refund" for this flow. A credit note against a
+fully paid bill can be saved as advance or replacement with no money moving. The printed note has
+all the fields above. GSTR-1 output is unchanged (tests).
+
+---
+
+## 4. Tax invoice print: terms, bank details, payment QR (points 7, 8, 9)
+
+**Why:** credit customers need to know when to pay and how.
+
+**Today:** `SaleInvoice.dueDate` is set from `Customer.paymentTermsDays` and shown on screen
+(`InvoiceDetailsCard.tsx:78`), but `saleReceiptDocument` doesn't print it. There are no bank
+fields. The barcode is the invoice number, used for returns.
+
+**Do:**
+- **Print terms:** "Credit terms: 30 days · Due: 20/01/2027" when the bill has a due date. Allow
+  changing a customer's terms at any time (already admin-only; keep that). Optionally override
+  the terms on one bill at checkout.
+- **Bank details:** BusinessSettings gets account holder name, bank, account no., IFSC, branch,
+  account type and UPI ID, with an optional per-branch override. Validate the IFSC format. Print
+  them near the bottom, above the barcode, on every tax invoice (A4 and thermal).
+- **Payment QR:** a UPI QR `upi://pay?pa=<UPI ID>&pn=<name>&am=<amount due>&tn=<invoice no>`, made
+  per bill with the amount still owed. Leave it off a bill already paid. Label it "Scan to pay"
+  and the barcode "Invoice no. (for returns)" so they aren't confused. Check whether a QR encoder
+  is already a dependency before adding one; it must render offline in the desktop app.
+- Settings: a "Print bank details" and "Print payment QR" switch each.
+
+**Done when:** a credit bill prints terms, due date, bank details and a QR that a UPI app opens
+with the right amount and note, on both A4 and 80 mm thermal.
+
+---
+
+## 5. Purchase returns and debit notes (points 5, 6)
+
+**Why:** suppliers ask for a debit note before they issue their credit note.
+
+**Today:** `PurchaseReturn` exists (`POST /purchases/:id/returns`). It moves stock back, reverses
+ITC in GSTR-3B (`gstr3b.ts`) and stays out of GSTR-1 (correct; keep it so). The UI says "Send
+back" (`PurchaseDetail.tsx`). `Purchase` already stores `supplierInvoiceNo` and
+`supplierInvoiceDate`. There is no printable document and no own numbering series.
+
+**Do:**
+- Rename "Send back" → "Purchase Return" everywhere (UI, e2e `suppliers.spec.ts`, tour).
+- Number debit notes in a series per financial year (new `DocumentKind` DEBIT_NOTE). Keep old
+  `returnNo` values as they are.
+- Printable and downloadable debit note (A4): our name, address and GSTIN; supplier name and
+  GSTIN; debit note no. and date; supplier invoice no. and date; lines with qty, taxable value,
+  rate and tax; total; reason.
+- Lower what we owe the supplier by the debit note (check `SupplierPayment` and supplier balance
+  handling) and show it in the supplier's statement.
+- Add a test that a purchase return never appears in GSTR-1.
+
+**Done when:** a purchase return prints as a debit note with the supplier's invoice reference,
+lowers stock and the supplier's balance, and GSTR-1 is unchanged.
+
+---
+
+## 6. Invoice cancellation (point 1). Changed from the request
+
+**Why:** the accountant can't cancel a 40-day-old invoice.
+
+**Today:** only unpaid drafts, only on the day they were made
+(`sales.service.ts:311-331`, `SalesPage.tsx:197-207`). This is a rule, not a bug. Separately,
+`BusinessSettings.returnWindowDays` limits cashiers (not admins) making returns; the option the
+accountant saw disappear may be either one.
+
+**Changed from the request:** "cancel at any time by default" would let users cancel invoices
+already reported in a filed GSTR-1, which GST does not allow; the fix after filing is a credit
+note. So:
+- New `GstFiling` record (GSTIN, return, period, filed at, by), set by "Mark as filed" on the
+  GSTR-1 screen and undone by an admin. It also helps items 7–8.
+- **Admins** may cancel any invoice whose month's GSTR-1 isn't marked filed. After that, the
+  screen offers "Make credit note" instead and says why.
+- **Optional setting** "Cancel invoices within N days" for businesses that want it stricter.
+- **Cashiers** keep today's rule (same day, unpaid).
+- **Cancelling a paid invoice** first asks where the money goes: refund or the customer's
+  advance (item 2). Stock goes back, the invoice keeps its number with status CANCELLED, and the
+  cancellation is audited with a reason. It already goes in GSTR-1's document summary as
+  cancelled; keep that.
+- Rename the return-window setting in the UI so it can't be mistaken for this.
+- If e-invoicing is ever added: the IRN can be cancelled only within 24 hours.
+
+**Done when:** the 1 Oct / 11 Nov example cancels while October is unfiled, is refused with a
+credit-note offer once October is marked filed, and paid-invoice cancellation records its money.
+
+---
+
+## 7. Registers and financial-year filtering (points 11, 16)
+
+**Do:**
+- Reports gets Sales Register, Purchase Register, Credit Note Register and Debit Note Register.
+  Each has one row per document, with tax split, buyer or supplier GSTIN, and status, plus CSV
+  and print. Reuse `exports.service.ts` and `reports` where they already do this.
+- A financial-year picker (Apr–Mar, from `fiscalYear` already on documents) plus a custom range
+  on Sales, Purchases, Credit Notes and the customer page. Search by invoice no. across all years.
+- Check that the indexes on `createdAt` / `customerId` keep a three-year list fast.
+
+**Done when:** a two-year-old invoice and its lines can be found in two clicks, and the four
+registers export.
+
+---
+
+## 8. IFF export for quarterly filers (point 13)
+
+**Do:**
+- Business setting: GST filing frequency (monthly / quarterly, QRMP).
+- For quarterly filers, the GSTR-1 screen offers "IFF" for the quarter's first two months: B2B
+  and CDNR only, from the same code as GSTR-1. Warn past the ₹50 lakh per month IFF limit.
+- The quarter's GSTR-1 then leaves out what went in IFF.
+
+**Done when:** an IFF JSON for M1 uploads on the test business (item 1's method).
+
+---
+
+## 9. Activity history (point 17). Changed from the request
+
+**Changed from the request:** deleting entries after 90 days breaks GST Rule 56(8), which needs a
+log of every edited or deleted entry. Records are kept about 6 years (Section 36), and companies
+have an 8-year audit-trail rule. It would also erase the only record of item 6's cancellations.
+
+**Do:** `ActivityPage.tsx` shows the last 90 days by default, with a date filter for older
+entries. No deletion job. No manual clearing.
+
+**Done when:** day-91 entries are hidden by default and still findable.
+
+---
+
+## 10. Later
+
+- **GSTR-9 working report (point 14):** annual totals of outward supplies, credit notes, ITC from
+  purchases less purchase returns, and HSN summary, per GSTIN, as CSV and print. Tax-paid tables
+  come from filed GSTR-3Bs, so label it a working report. It's optional below ₹2 crore turnover,
+  which is most users.
+- **Separate Offline Utility CSVs (point 15):** b2b, b2cs, b2cl, cdnr, cdnur, hsn (B2B and B2C),
+  docs, exemp, in the Offline Utility's formats, from the same data as the JSON. The accountant
+  agreed this can follow launch.
+- **Tutorials (point 18):** videos and PDFs for registration, first setup, sales, purchases,
+  credit notes, bank details and customer credit. Record them after items 2–4 land, so they show
+  the new screens. Not code work; the in-app tour GIFs (`apps/web/src/tour`) can be reused.
+
+---
+
+## Progress log
+
+- 2026-12-21: plan written.
