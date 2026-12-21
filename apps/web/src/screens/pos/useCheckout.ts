@@ -142,6 +142,7 @@ export function useCheckout({
       setPostPayment({
         invoiceId: result.invoice.id,
         invoiceNo: result.invoice.invoiceNo,
+        dueDate: result.invoice.dueDate ?? null,
         receiptNo: result.receipt?.receiptNo ?? null,
         createdAt: result.receipt?.createdAt ?? result.invoice.createdAt,
         customerName: result.invoice.customerName,

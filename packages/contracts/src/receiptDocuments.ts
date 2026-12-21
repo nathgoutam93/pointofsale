@@ -1,5 +1,6 @@
 import { round2 } from './pricing.js';
 import { gstStateLabel, type GstDocumentType } from './gst.js';
+import { upiPayUrl, type InvoicePayTo } from './paymentDetails.js';
 import type { ReceiptDocument, ReceiptDocumentItem, ReceiptField } from './receiptLayout.js';
 
 // What a printed or emailed sale or refund says, built the same way on screen and on the
@@ -160,6 +161,16 @@ export type ReceiptBranding = {
   footerLines: string[];
 };
 
+/** "Credit terms: 30 days · Due: 20-01-2027", the days counted on the business's calendar. */
+export function creditTerms(createdAt: string, dueDate: string, timeZone?: string) {
+  const dayNumber = (iso: string) => {
+    const [day, month, year] = formatReceiptDate(iso, timeZone).split('-').map(Number);
+    return Date.UTC(year, month - 1, day) / 86_400_000;
+  };
+  const days = Math.max(0, Math.round(dayNumber(dueDate) - dayNumber(createdAt)));
+  return `Credit terms: ${days} ${days === 1 ? 'day' : 'days'} · Due: ${formatReceiptDate(dueDate, timeZone)}`;
+}
+
 /** A sale: its invoice, payments so far and, when one was just taken, the payment's receipt. */
 export function saleReceiptDocument(sale: {
   branding: ReceiptBranding;
@@ -179,10 +190,15 @@ export function saleReceiptDocument(sale: {
   paidTotal: number;
   /** Taken off the amount due by returns made before the bill was paid. */
   creditedTotal?: number;
+  /** When what is owed falls due (a credit bill to a customer with payment terms). */
+  dueDate?: string | null;
+  /** How to pay: see invoicePayTo. */
+  payTo?: InvoicePayTo | null;
   /** For the date and time; default: this device's. */
   timeZone?: string;
 }): ReceiptDocument {
   const credited = sale.creditedTotal ?? 0;
+  const due = invoiceDue({ grandTotal: sale.grandTotal, paidTotal: sale.paidTotal, creditedTotal: credited });
   const fields: ReceiptField[] = [
     { label: 'Invoice', value: sale.invoiceNo },
     { label: 'Receipt', value: sale.receiptNo ?? '' },
@@ -220,8 +236,16 @@ export function saleReceiptDocument(sale: {
       ]),
       ...(credited > 0 ? [{ label: 'Less returns', amount: credited }] : []),
     ],
-    due: invoiceDue({ grandTotal: sale.grandTotal, paidTotal: sale.paidTotal, creditedTotal: credited }),
+    due,
     legalFooter: gstFooterLines(sale.gst),
+    terms: due > 0 && sale.dueDate ? creditTerms(sale.createdAt, sale.dueDate, sale.timeZone) : null,
+    payTo: sale.payTo
+      ? {
+          fields: sale.payTo.fields,
+          // A QR for what is still owed; none on a bill already paid.
+          qr: sale.payTo.upiId && due > 0 ? upiPayUrl({ upiId: sale.payTo.upiId, payeeName: sale.payTo.payeeName, amount: due, note: sale.invoiceNo }) : null,
+        }
+      : null,
   };
 }
 

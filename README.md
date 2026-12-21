@@ -475,6 +475,14 @@ invoice to a registered buyer is refused after 30 November following that invoic
 year (Section 34(2)). On a fallback counter the other bills are left alone and only cash is
 refunded.
 
+Getting paid (Settings → "How customers pay you"): the business's bank account (holder, bank,
+number, IFSC, branch, type) and UPI ID, with an optional account per branch in that branch's
+settings (it replaces the business's whole, never field by field). "Print bank details on bills"
+prints them near the bottom of every tax invoice, A4 and receipt; "Print a payment QR" adds a UPI
+QR for what the bill still owes (none once it is paid), drawn by the app itself, so it prints
+offline. A credit bill also prints "Credit terms: 30 days · Due: …" from the customer's payment
+terms. Emailed bills carry the bank details and terms but no QR (mail apps strip the image).
+
 Unregistered buyers: the branch's stand-in customer is "Unregistered buyer", and bills print a
 name only when one was typed (an A4 tax invoice without one says "Buyer: Unregistered (B2C)"; a
 receipt slip prints no customer line). A tax invoice of ₹50,000 or more to a buyer without a GSTIN

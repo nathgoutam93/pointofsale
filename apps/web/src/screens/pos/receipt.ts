@@ -50,6 +50,8 @@ export function buildInvoiceReceipt(postPayment: PostPaymentSummary, store: Stor
     roundOff: postPayment.roundOff ?? 0,
     payments: postPayment.paymentLines,
     paidTotal: postPayment.paidTotal,
+    dueDate: postPayment.dueDate ?? null,
+    payTo: store.payTo,
     // The business's time, as on emailed receipts, whatever this computer's clock is set to.
     timeZone: store.businessSettings.data?.timezone,
   });

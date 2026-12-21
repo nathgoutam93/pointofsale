@@ -1,4 +1,4 @@
-import { a4InvoiceHtml } from "@pos/contracts";
+import { a4InvoiceHtml, qrSvg } from "@pos/contracts";
 import { barcodePath, receiptLineClass, type RenderedReceipt } from "../lib/receipt";
 
 /**
@@ -30,6 +30,10 @@ export function ReceiptView({
               {line.text}
             </div>
           );
+          if (line.qr) {
+            // "Scan to pay" above the UPI QR (every value in the SVG comes from qrSvg, escaped).
+            return [text, <div key={`qr-${index}`} dangerouslySetInnerHTML={{ __html: qrSvg(line.qr, "receipt-qr", "UPI payment QR code") }} />];
+          }
           if (!line.barcode) return text;
           const { d, width } = barcodePath(line.barcode);
           return [

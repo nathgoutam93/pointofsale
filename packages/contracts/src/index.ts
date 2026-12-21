@@ -28,6 +28,21 @@ export {
 export type { ReceiptPaper, ReceiptSection, ReceiptSections, ReceiptStyle, ReceiptTemplate } from './receiptTemplate.js';
 export { fitCenter, fitLeft, fitRight, receiptColumns, renderReceipt, tableColumns, wrapText } from './receiptLayout.js';
 export { a4InvoiceCss, a4InvoiceHtml, indianNumberWords, rupeesInWords } from './receiptA4.js';
+export {
+  bankAccountTypeSchema,
+  bankDetailsSchema,
+  IFSC_PATTERN,
+  invoicePayTo,
+  qrModules,
+  qrPath,
+  qrSvg,
+  readBankDetails,
+  UPI_ID_PATTERN,
+  upiPayUrl,
+  type BankAccountType,
+  type BankDetails,
+  type InvoicePayTo
+} from './paymentDetails.js';
 export type { ReceiptDocument, ReceiptDocumentItem, ReceiptField, ReceiptLine, RenderedReceipt } from './receiptLayout.js';
 export { canEncodeCode128, code128Modules, code128Values } from './code128.js';
 export {
@@ -38,6 +53,7 @@ export {
   gstDocumentTitle,
   gstFooterLines,
   gstMetadata,
+  creditTerms,
   printedBuyerName,
   UNREGISTERED_BUYER_LABEL,
   UNREGISTERED_BUYER_NAME,

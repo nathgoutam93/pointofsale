@@ -109,6 +109,7 @@ body #printable-invoice { width: ${printableMm}mm !important; max-width: none !i
 body #printable-invoice div.receipt-line { font-size: ${fontPx}px !important; }
 body #printable-invoice div.receipt-line.receipt-large { font-size: ${fontPx * 2}px !important; line-height: 1.15 !important; }
 body #printable-invoice svg.receipt-barcode { display: block !important; width: 100% !important; height: 12mm !important; margin: 2mm 0 1mm !important; }
+body #printable-invoice svg.receipt-qr { display: block !important; width: 30mm !important; height: 30mm !important; margin: 1mm auto 2mm !important; }
 body #printable-invoice img.receipt-logo { max-width: 100% !important; }
 </style></head><body>${job.markup}</body></html>`;
 }

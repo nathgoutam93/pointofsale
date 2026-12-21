@@ -1,6 +1,7 @@
 import {
   a4InvoiceCss,
   code128Modules,
+  qrSvg,
   RECEIPT_PAPERS,
   renderReceipt,
   resolveReceiptTemplate,
@@ -71,6 +72,12 @@ export function receiptBaseCss(columns: number, id = "printable-invoice") {
       height: 48px;
       margin: 6px 0 2px;
     }
+    #${id} .receipt-qr {
+      display: block;
+      width: 128px;
+      height: 128px;
+      margin: 4px auto 8px;
+    }
     #${id} .receipt-logo {
       display: block;
       margin: 0 auto 6px;
@@ -125,7 +132,9 @@ export function receiptMarkup(rendered: RenderedReceipt, logoSrc?: string | null
     .map((line) =>
       line.barcode
         ? `${barcodeSvg(line.barcode)}<div class="${lineClass(line)}">${escapeHtml(line.text)}</div>`
-        : `<div class="${lineClass(line)}">${escapeHtml(line.text)}</div>`,
+        : line.qr
+          ? `<div class="${lineClass(line)}">${escapeHtml(line.text)}</div>${qrSvg(line.qr, "receipt-qr", "UPI payment QR code")}`
+          : `<div class="${lineClass(line)}">${escapeHtml(line.text)}</div>`,
     )
     .join("");
   return `<div id="printable-invoice">${logo}<div class="receipt-text">${body}</div></div>`;

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CompositionCategory, CustomerScope, Prisma, TaxpayerType } from '@prisma/client';
-import { COMPOSITION_CATEGORY_LABELS, gstStateLabel, type ReceiptTemplate, type ScaleBarcode } from '@pos/contracts';
+import { COMPOSITION_CATEGORY_LABELS, gstStateLabel, readBankDetails, type BankDetails, type ReceiptTemplate, type ScaleBarcode } from '@pos/contracts';
 import { PrismaService } from '../prisma.service';
 import { toNumber } from '../common/numbers';
 import { businessSettingsSelect, branchSettingsSelect } from '../common/selects';
@@ -54,6 +54,7 @@ export class SettingsService {
     return {
       ...settings,
       cashierMaxDiscountPercent: toNumber(settings.cashierMaxDiscountPercent),
+      bankDetails: readBankDetails(settings.bankDetails),
       taxpayerType,
       compositionCategory,
       // A registered business bills only from branches with a GSTIN; the app asks for one (or Unregistered).
@@ -77,6 +78,9 @@ export class SettingsService {
     roundOffMode?: 'NONE' | 'NEAREST_1' | 'NEAREST_050';
     allowNegativeStock?: boolean;
     scaleBarcode?: ScaleBarcode | null;
+    bankDetails?: BankDetails | null;
+    printBankDetails?: boolean;
+    printPaymentQr?: boolean;
   }) {
     await this.ensureBusinessSettings();
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -94,7 +98,10 @@ export class SettingsService {
           returnWindowDays: input.returnWindowDays,
           roundOffMode: input.roundOffMode,
           allowNegativeStock: input.allowNegativeStock,
-          scaleBarcode: input.scaleBarcode === null ? Prisma.DbNull : input.scaleBarcode
+          scaleBarcode: input.scaleBarcode === null ? Prisma.DbNull : input.scaleBarcode,
+          bankDetails: input.bankDetails === null ? Prisma.DbNull : input.bankDetails,
+          printBankDetails: input.printBankDetails,
+          printPaymentQr: input.printPaymentQr
         },
         select: businessSettingsSelect
       });
@@ -123,7 +130,7 @@ export class SettingsService {
     if (!branch) {
       throw new NotFoundException('Branch not found');
     }
-    return branch;
+    return { ...branch, bankDetails: readBankDetails(branch.bankDetails) };
   }
 
   async updateBranchSettings(
@@ -142,6 +149,7 @@ export class SettingsService {
       receiptTemplate?: ReceiptTemplate | null;
       gstin?: string | null;
       stateCode?: string | null;
+      bankDetails?: BankDetails | null;
     }
   ) {
     const existing = await this.prisma.branch.findUnique({ where: { id: branchId }, select: { gstin: true, stateCode: true } });
@@ -149,7 +157,7 @@ export class SettingsService {
       throw new BadRequestException(`Invalid branchId: ${branchId}`);
     }
     const gst = this.resolveBranchGst(existing, input);
-    return this.prisma.branch.update({
+    const updated = await this.prisma.branch.update({
       where: { id: branchId },
       data: {
         name: input.name,
@@ -165,10 +173,12 @@ export class SettingsService {
         // A JSON column is cleared with DbNull (SQL NULL); Prisma refuses a plain null.
         receiptTemplate: input.receiptTemplate === null ? Prisma.DbNull : input.receiptTemplate,
         gstin: gst.gstin,
-        stateCode: gst.stateCode
+        stateCode: gst.stateCode,
+        bankDetails: input.bankDetails === null ? Prisma.DbNull : input.bankDetails
       },
       select: branchSettingsSelect
     });
+    return { ...updated, bankDetails: readBankDetails(updated.bankDetails) };
   }
 
   /**

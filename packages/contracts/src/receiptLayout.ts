@@ -9,6 +9,8 @@ export type ReceiptLine = {
   large?: boolean;
   /** Print a Code 128 barcode of this value, with `text` under it. */
   barcode?: string;
+  /** Print this value as a QR code (a UPI payment link), with `text` under it. */
+  qr?: string;
 };
 
 export type ReceiptField = {
@@ -72,6 +74,13 @@ export type ReceiptDocument = {
   due: number | null;
   /** Printed after the footer whatever the template: the composition declaration. */
   legalFooter: string[];
+  /** A credit bill's terms and due date ("Credit terms: 30 days · Due: 20-01-2027"); printed under what is owed. */
+  terms?: string | null;
+  /**
+   * How to pay what is owed: bank account lines, and a UPI payment link shown as a QR code
+   * ("Scan to pay"). Printed near the bottom, above the barcode.
+   */
+  payTo?: { fields: ReceiptField[]; qr: string | null } | null;
 };
 
 export type RenderedReceipt = {
@@ -270,6 +279,10 @@ export function renderReceipt(doc: ReceiptDocument, template: ReceiptTemplate, c
     payments.forEach((payment) => push(keyValue(payment.label, payment.value, width, labelWidth)));
     push(separator);
   }
+  if (doc.terms) {
+    wrapText(doc.terms, width).forEach((line) => pushCentered(line));
+    push(separator);
+  }
 
   if (show.taxSummary) {
     const byRate = new Map<number, { taxable: number; tax: number }>();
@@ -306,7 +319,18 @@ export function renderReceipt(doc: ReceiptDocument, template: ReceiptTemplate, c
   if (show.footer) doc.footerLines.forEach((line) => pushCentered(line));
   doc.legalFooter.forEach((line) => pushCentered(line));
 
+  // How to pay: the account, then the QR. Labelled so the QR and the barcode aren't mixed up.
+  const payTo = doc.payTo;
+  if (payTo && (payTo.fields.length > 0 || payTo.qr)) {
+    if (lines.at(-1)?.text !== separator) push(separator);
+    if (payTo.fields.length > 0) {
+      pushCentered('Pay to', true);
+      payTo.fields.forEach((field) => wrapText(`${field.label}: ${field.value}`, width).forEach((line) => push(fitLeft(line, width))));
+    }
+    if (payTo.qr) lines.push({ text: fitCenter('Scan to pay', width), strong: true, qr: payTo.qr });
+  }
   if (show.barcode && doc.barcodeValue && canEncodeCode128(doc.barcodeValue)) {
+    if (payTo?.qr) pushCentered('Invoice no. (for returns)');
     lines.push({ text: fitCenter(doc.barcodeValue, width), barcode: doc.barcodeValue });
   }
 

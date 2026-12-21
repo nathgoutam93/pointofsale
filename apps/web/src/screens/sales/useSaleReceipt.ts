@@ -38,6 +38,7 @@ export function useSaleReceipt({
 }) {
   const {
     businessSettings,
+    payTo,
     storeDisplayName,
     receiptHeaderLines,
     receiptFooterLines,
@@ -139,6 +140,8 @@ export function useSaleReceipt({
       payments: paymentBreakdown,
       paidTotal: invoicePaidTotal,
       creditedTotal: Number(currentInvoice.creditedTotal ?? 0),
+      dueDate: currentInvoice.dueDate ?? null,
+      payTo,
       // The business's time, as on emailed receipts, whatever this computer's clock is set to.
       timeZone: businessSettings.data?.timezone,
     });
@@ -163,6 +166,7 @@ export function useSaleReceipt({
     receiptTemplate,
     paymentBreakdown,
     businessSettings.data?.timezone,
+    payTo,
   ]);
   const receiptStyle = receiptStyleFor(printableReceipt ?? { columns: 48 }, receiptTemplate, customReceiptCss);
 

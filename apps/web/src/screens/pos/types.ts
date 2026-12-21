@@ -29,6 +29,8 @@ export type CartLine = {
 
 export type PostPaymentSummary = {
   invoiceId: string;
+  /** When what is still owed falls due (a credit bill); printed with the terms. */
+  dueDate?: string | null;
   invoiceNo: string;
   receiptNo?: string | null;
   createdAt: string;

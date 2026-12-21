@@ -18,7 +18,10 @@ export const businessSettingsSelect = {
   returnWindowDays: true,
   roundOffMode: true,
   allowNegativeStock: true,
-  scaleBarcode: true
+  scaleBarcode: true,
+  bankDetails: true,
+  printBankDetails: true,
+  printPaymentQr: true
 } as const;
 
 export const branchSettingsSelect = {
@@ -35,7 +38,8 @@ export const branchSettingsSelect = {
   receiptCss: true,
   receiptTemplate: true,
   gstin: true,
-  stateCode: true
+  stateCode: true,
+  bankDetails: true
 } as const;
 
 export const saleInvoiceInclude = {

@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { gstinProblem } from "@pos/contracts";
 import { uploadSrc } from "../../lib/api";
+import { BankDetailsFields } from "./BankDetailsFields";
 import type { BusinessSettingsForm } from "./settingsForms";
 import type { BusinessSettingsMutations } from "./useBusinessSettingsMutations";
 
@@ -103,6 +104,29 @@ export function BusinessSettingsCard({
               For when the count is wrong but the goods are on the counter. Admins can then sell past it, and
               cashiers given "Sell past stock". Stock goes below zero until it is counted (Stock shows which items).
             </p>
+          </div>
+          <div className="md:col-span-2 rounded-md border border-slate-200 p-3" data-testid="bank-details">
+            <p className="text-sm font-semibold text-slate-700">How customers pay you</p>
+            <p className="mb-3 mt-1 text-xs text-slate-500">
+              Printed on bills (A4 and receipt) above the barcode. A branch can have its own account in its settings.
+            </p>
+            <BankDetailsFields value={businessForm.bank} onChange={(bank) => setBusinessForm((prev) => ({ ...prev, bank }))} />
+            <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={businessForm.printBankDetails}
+                onChange={(e) => setBusinessForm((prev) => ({ ...prev, printBankDetails: e.target.checked }))}
+              />
+              Print bank details on bills
+            </label>
+            <label className="mt-1 flex items-center gap-2 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={businessForm.printPaymentQr}
+                onChange={(e) => setBusinessForm((prev) => ({ ...prev, printPaymentQr: e.target.checked }))}
+              />
+              Print a payment QR (UPI) for what a bill still owes
+            </label>
           </div>
           <div className="md:col-span-2">
             <label className="flex items-center gap-2 text-sm text-slate-600">

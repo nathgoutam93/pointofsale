@@ -1,4 +1,5 @@
 import type { CashierPermission } from "@pos/contracts";
+import type { BankDetailsForm } from "./BankDetailsFields";
 
 // The settings page's forms, as typed (numbers stay text until saved).
 
@@ -15,6 +16,8 @@ export type SettingsForm = {
   receiptCss: string;
   gstin: string;
   stateCode: string;
+  /** The branch's own bank account / UPI ID; all empty uses the business's. */
+  bank: BankDetailsForm;
 };
 
 export type BusinessSettingsForm = {
@@ -29,6 +32,9 @@ export type BusinessSettingsForm = {
   returnWindowDays: string;
   roundOffMode: "NONE" | "NEAREST_1" | "NEAREST_050";
   allowNegativeStock: boolean;
+  bank: BankDetailsForm;
+  printBankDetails: boolean;
+  printPaymentQr: boolean;
   /** The weighing scale's label layout; `scaleEnabled` false for no scale. */
   scaleEnabled: boolean;
   scalePrefix: string;

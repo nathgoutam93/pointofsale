@@ -181,6 +181,8 @@ model Branch {
   gstin             String?
   /// Two-digit GST state code of where the branch is; an over-the-counter sale's place of supply.
   stateCode         String?
+  /// The branch's own bank account / UPI ID for its bills; null uses the business's.
+  bankDetails       Json?
   /// Before GST numbering: invoices and returns now count in DocumentSequence.
   invoiceSeq        Int                @default(0)
   receiptSeq        Int                @default(0)
@@ -236,6 +238,12 @@ model BusinessSettings {
   /// How the weighing scale's labels are laid out (see scaleBarcodeSchema in @pos/contracts);
   /// null when the business has no scale.
   scaleBarcode              Json?
+  /// The bank account and UPI ID bills ask to be paid into (bankDetailsSchema in @pos/contracts).
+  bankDetails               Json?
+  /// Print the bank account and UPI ID on bills.
+  printBankDetails          Boolean       @default(false)
+  /// Print a UPI QR for what a bill still owes.
+  printPaymentQr            Boolean       @default(false)
   /// Offline installs: hash of the recovery code that resets a forgotten admin password.
   /// Shown once when created; never stored or returned in plain text.
   recoveryCodeHash          String?

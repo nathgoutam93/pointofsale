@@ -323,3 +323,15 @@ entries. No deletion job. No manual clearing.
     address field at the POS), stored on the bill and printed with the state.
   - Tests: `credit-notes.test.ts`, additions to `b2b-customers.test.ts`, receipt builder tests,
     e2e `credit-notes.spec.ts`.
+- 2026-12-21: item 4, tax invoice print:
+  - Bank details (`bankDetailsSchema` in `paymentDetails.ts`, IFSC and UPI ID checked) on
+    BusinessSettings with "Print bank details" and "Print payment QR" switches, and a per-branch
+    override that replaces the business's account whole. Migration `20261221160000_bank_details`.
+  - Printed above the barcode on A4 and receipt: "Pay to" lines, then a UPI QR
+    (`upi://pay?pa=&pn=&am=<due>&cu=INR&tn=<invoice no>`) labelled "Scan to pay" while something is
+    owed; the barcode is then labelled "Invoice no. (for returns)". The QR is SVG from
+    `qrcode-generator`, so it renders offline; a test decodes it back with jsQR.
+  - "Credit terms: N days · Due: dd-mm-yyyy" on a bill with a due date and a balance.
+  - Emailed bills: bank details and terms, no QR.
+  - Not done: overriding the terms on one bill at checkout (the customer's terms apply).
+  - Tests: `paymentDetails.test.ts`, `bank-details.test.ts`, e2e `bank-details.spec.ts`.

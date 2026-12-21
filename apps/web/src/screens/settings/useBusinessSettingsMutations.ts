@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { api, apiErrorMessage, apiFetch, authHeaders } from "../../lib/api";
+import { bankDetailsFromForm } from "./BankDetailsFields";
 import type { BusinessSettingsForm } from "./settingsForms";
 
 /** Saving the business settings form, and uploading the business logo. */
@@ -36,6 +37,13 @@ export function useBusinessSettingsMutations({
       if (returnWindowDays !== null && (!Number.isInteger(returnWindowDays) || returnWindowDays < 0 || returnWindowDays > 3650)) {
         throw new Error("Credit note window must be a whole number of days, or empty for no limit.");
       }
+      const bankDetails = bankDetailsFromForm(businessForm.bank);
+      if ((businessForm.printBankDetails || businessForm.printPaymentQr) && !bankDetails) {
+        throw new Error("Enter a bank account or UPI ID to print it on bills.");
+      }
+      if (businessForm.printPaymentQr && !bankDetails?.upiId) {
+        throw new Error("The payment QR needs a UPI ID.");
+      }
       const res = await api.business.update({
         body: {
           name: trimmedName,
@@ -48,6 +56,9 @@ export function useBusinessSettingsMutations({
           returnWindowDays,
           roundOffMode: businessForm.roundOffMode,
           allowNegativeStock: businessForm.allowNegativeStock,
+          bankDetails,
+          printBankDetails: businessForm.printBankDetails,
+          printPaymentQr: businessForm.printPaymentQr,
           scaleBarcode: businessForm.scaleEnabled
             ? {
                 prefix: businessForm.scalePrefix.trim(),
