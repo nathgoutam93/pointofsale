@@ -378,9 +378,9 @@ model RegisterSession {
 }
 
 model Customer {
-  id               String            @id @default(uuid())
+  id               String                  @id @default(uuid())
   branchId         String
-  branch           Branch            @relation(fields: [branchId], references: [id])
+  branch           Branch                  @relation(fields: [branchId], references: [id])
   code             String
   name             String
   phone            String?
@@ -393,14 +393,15 @@ model Customer {
   email            String?
   /// The most this customer may owe across their unpaid bills; null for no limit. Cashiers
   /// can't make a credit sale past it; admins can.
-  creditLimit      Decimal?          @db.Decimal(14, 2)
+  creditLimit      Decimal?                @db.Decimal(14, 2)
   /// Days a credit bill has before it is due (its dueDate); null for no due date.
   paymentTermsDays Int?
-  isWalkIn         Boolean           @default(false)
+  isWalkIn         Boolean                 @default(false)
   wallet           WalletAccount?
   invoices         SaleInvoice[]
   receipts         CustomerReceipt[]
-  createdAt        DateTime          @default(now())
+  openingBalance   CustomerOpeningBalance?
+  createdAt        DateTime                @default(now())
 
   @@unique([branchId, code])
 }
@@ -1189,15 +1190,39 @@ model CustomerReceipt {
   @@index([registerSessionId])
 }
 
-/// What one customer receipt paid on one bill.
+/// What one customer receipt paid on one bill, or on the customer's opening balance.
 model CustomerReceiptAllocation {
-  id        String          @id @default(uuid())
-  receiptId String
-  receipt   CustomerReceipt @relation(fields: [receiptId], references: [id])
-  invoiceId String
-  invoice   SaleInvoice     @relation(fields: [invoiceId], references: [id])
-  amount    Decimal         @db.Decimal(14, 2)
+  id               String                  @id @default(uuid())
+  receiptId        String
+  receipt          CustomerReceipt         @relation(fields: [receiptId], references: [id])
+  /// The bill paid; null when it paid the opening balance.
+  invoiceId        String?
+  invoice          SaleInvoice?            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  openingBalanceId String?
+  openingBalance   CustomerOpeningBalance? @relation(fields: [openingBalanceId], references: [id], onDelete: Restrict)
+  amount           Decimal                 @db.Decimal(14, 2)
 
   @@index([receiptId])
   @@index([invoiceId])
+  @@index([openingBalanceId])
+}
+
+/// What a customer owed when the business started using this software (their paper khata's
+/// balance), as of a date. It counts as their oldest bill: in what they owe, their credit
+/// limit, ageing and statement, and receipts pay it first. Set by admins.
+model CustomerOpeningBalance {
+  id            String                      @id @default(uuid())
+  customerId    String                      @unique
+  customer      Customer                    @relation(fields: [customerId], references: [id])
+  amount        Decimal                     @db.Decimal(14, 2)
+  /// The date the balance stood at; it is aged from here.
+  asOf          DateTime
+  /// Paid off it by customer receipts.
+  paidTotal     Decimal                     @default(0) @db.Decimal(14, 2)
+  note          String?
+  createdBy     String
+  createdByName String
+  createdAt     DateTime                    @default(now())
+  updatedAt     DateTime                    @updatedAt
+  allocations   CustomerReceiptAllocation[]
 }

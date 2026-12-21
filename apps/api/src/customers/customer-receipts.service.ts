@@ -10,6 +10,7 @@ import type { SessionUser } from '../common/types';
 import { SequenceService } from '../sequences/sequences.service';
 import { SettingsService } from '../settings/settings.service';
 import { CustomersService, walletTxnAuthor } from './customers.service';
+import { OPENING_BALANCE_LABEL } from './receivables.service';
 
 export type CustomerReceiptInput = {
   amount: number;
@@ -21,7 +22,7 @@ export type CustomerReceiptInput = {
 };
 
 const receiptInclude = {
-  allocations: { select: { invoiceId: true, amount: true, invoice: { select: { invoiceNo: true } } } }
+  allocations: { select: { invoiceId: true, openingBalanceId: true, amount: true, invoice: { select: { invoiceNo: true } } } }
 } satisfies Prisma.CustomerReceiptInclude;
 type ReceiptRow = Prisma.CustomerReceiptGetPayload<{ include: typeof receiptInclude }>;
 
@@ -41,7 +42,7 @@ function receiptView(receipt: ReceiptRow, outstandingAfter?: number) {
     cancelledAt: receipt.cancelledAt?.toISOString() ?? null,
     cancelledByName: receipt.cancelledByName,
     cancelReason: receipt.cancelReason,
-    allocations: receipt.allocations.map((a) => ({ invoiceId: a.invoiceId, invoiceNo: a.invoice.invoiceNo, amount: toNumber(a.amount) })),
+    allocations: receipt.allocations.map((a) => ({ invoiceId: a.invoiceId, invoiceNo: a.invoice?.invoiceNo ?? OPENING_BALANCE_LABEL, amount: toNumber(a.amount) })),
     ...(outstandingAfter === undefined ? {} : { outstandingAfter })
   };
 }
@@ -81,7 +82,9 @@ export class CustomerReceiptsService {
       where: { customerId, status: { in: [InvoiceStatus.DRAFT, InvoiceStatus.PARTIALLY_SETTLED] } },
       select: { grandTotal: true, paidTotal: true, creditedTotal: true }
     });
-    return round2(bills.reduce((sum, bill) => sum + dueOn(bill), 0));
+    const opening = await client.customerOpeningBalance.findUnique({ where: { customerId }, select: { amount: true, paidTotal: true } });
+    const openingDue = opening ? Math.max(0, toNumber(opening.amount) - toNumber(opening.paidTotal)) : 0;
+    return round2(bills.reduce((sum, bill) => sum + dueOn(bill), 0) + openingDue);
   }
 
   async receive(session: SessionUser, branchId: string, customerId: string, input: CustomerReceiptInput) {
@@ -99,7 +102,10 @@ export class CustomerReceiptsService {
       await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
       if (atRegister) await assertRegisterOpen(tx, session);
 
-      const picked = input.invoiceIds ? [...new Set(input.invoiceIds)] : null;
+      // The opening balance (paper khata) counts as the oldest bill; it can be picked by its id.
+      const opening = await tx.customerOpeningBalance.findUnique({ where: { customerId } });
+      const allPicked = input.invoiceIds ? [...new Set(input.invoiceIds)] : null;
+      const picked = allPicked?.filter((id) => id !== opening?.id) ?? null;
       const bills = await tx.saleInvoice.findMany({
         where: picked
           ? { id: { in: picked } }
@@ -116,13 +122,20 @@ export class CustomerReceiptsService {
         bills.sort((a, b) => picked.indexOf(a.id) - picked.indexOf(b.id));
       }
 
+      type Target = { invoiceNo: string; due: number; bill?: (typeof bills)[number]; openingId?: string };
+      const targets: Target[] = bills.map((bill) => ({ invoiceNo: bill.invoiceNo, due: dueOn(bill), bill }));
+      if (opening && (!allPicked || allPicked.includes(opening.id))) {
+        const openingTarget = { invoiceNo: OPENING_BALANCE_LABEL, due: round2(toNumber(opening.amount) - toNumber(opening.paidTotal)), openingId: opening.id };
+        if (allPicked) targets.splice(allPicked.indexOf(opening.id), 0, openingTarget);
+        else targets.unshift(openingTarget);
+      }
       let left = amount;
-      const plan: Array<{ bill: (typeof bills)[number]; pay: number }> = [];
-      for (const bill of bills) {
+      const plan: Array<Target & { pay: number }> = [];
+      for (const target of targets) {
         if (left <= 0) break;
-        const pay = round2(Math.min(dueOn(bill), left));
+        const pay = round2(Math.min(target.due, left));
         if (pay <= 0) continue;
-        plan.push({ bill, pay });
+        plan.push({ ...target, pay });
         left = round2(left - pay);
       }
       const advance = left;
@@ -145,7 +158,13 @@ export class CustomerReceiptsService {
         }
       });
 
-      for (const { bill, pay } of plan) {
+      for (const { bill, openingId, pay } of plan) {
+        if (openingId) {
+          await tx.customerOpeningBalance.update({ where: { id: openingId }, data: { paidTotal: { increment: pay } } });
+          await tx.customerReceiptAllocation.create({ data: { receiptId: receipt.id, openingBalanceId: openingId, amount: pay } });
+          continue;
+        }
+        if (!bill) continue;
         await tx.$queryRaw`SELECT id FROM "SaleInvoice" WHERE id = ${bill.id} FOR UPDATE`;
         const paidTotal = round2(toNumber(bill.paidTotal) + pay);
         const settled = round2(paidTotal + toNumber(bill.creditedTotal)) >= toNumber(bill.grandTotal);
@@ -166,7 +185,7 @@ export class CustomerReceiptsService {
         });
       }
 
-      const paidBills = plan.map((p) => p.bill.invoiceNo).join(', ');
+      const paidBills = plan.map((p) => p.invoiceNo).join(', ');
       await this.audit.record(
         session,
         {
@@ -175,7 +194,7 @@ export class CustomerReceiptsService {
           entityId: customerId,
           branchId,
           summary: `Received ${amount.toFixed(2)} from ${customer.name} by ${modeLabel(input.mode)} (${receipt.receiptNo})${paidBills ? `, paying ${paidBills}` : ''}${advance > 0 ? `; ${advance.toFixed(2)} kept as advance` : ''}`,
-          details: { receiptId: receipt.id, receiptNo: receipt.receiptNo, amount, mode: input.mode, advance, allocations: plan.map((p) => ({ invoiceNo: p.bill.invoiceNo, amount: p.pay })) }
+          details: { receiptId: receipt.id, receiptNo: receipt.receiptNo, amount, mode: input.mode, advance, allocations: plan.map((p) => ({ invoiceNo: p.invoiceNo, amount: p.pay })) }
         },
         tx
       );
@@ -210,6 +229,11 @@ export class CustomerReceiptsService {
       }
 
       for (const allocation of receipt.allocations) {
+        if (allocation.openingBalanceId) {
+          await tx.customerOpeningBalance.update({ where: { id: allocation.openingBalanceId }, data: { paidTotal: { decrement: allocation.amount } } });
+          continue;
+        }
+        if (!allocation.invoiceId) continue;
         await tx.$queryRaw`SELECT id FROM "SaleInvoice" WHERE id = ${allocation.invoiceId} FOR UPDATE`;
         const bill = await tx.saleInvoice.findUniqueOrThrow({
           where: { id: allocation.invoiceId },

@@ -29,6 +29,7 @@ export function ReceivePaymentPanel({
   isAdmin,
   outstanding,
   owedBills,
+  opening,
   timeZone,
 }: {
   customerId: string;
@@ -41,6 +42,8 @@ export function ReceivePaymentPanel({
   outstanding: number | undefined;
   /** Their unpaid bills at this branch, for picking. */
   owedBills: OwedBill[];
+  /** Their opening balance (old khata dues), paid before any bill unless bills are picked. */
+  opening: { id: string; amount: number; paid: number; asOf: string } | null;
   timeZone?: string;
 }) {
   const queryClient = useQueryClient();
@@ -112,7 +115,13 @@ export function ReceivePaymentPanel({
 
   const value = Number(amount);
   const validAmount = amount.trim() !== "" && Number.isFinite(value) && value > 0;
-  const pickedDue = owedBills.filter((bill) => picked.includes(bill.id)).reduce((sum, bill) => sum + invoiceDue(bill), 0);
+  // The opening balance is listed first, like the oldest bill.
+  const openingDue = opening ? Math.max(0, Math.round((opening.amount - opening.paid) * 100) / 100) : 0;
+  const pickable = [
+    ...(opening && openingDue > 0 ? [{ id: opening.id, label: "Opening balance", date: `${opening.asOf}T12:00:00.000Z`, due: openingDue }] : []),
+    ...owedBills.map((bill) => ({ id: bill.id, label: bill.invoiceNo, date: bill.createdAt, due: invoiceDue(bill) })),
+  ];
+  const pickedDue = pickable.filter((row) => picked.includes(row.id)).reduce((sum, row) => sum + row.due, 0);
   const payable = pickBills ? pickedDue : (outstanding ?? 0);
   const advance = validAmount ? Math.max(0, Math.round((value - payable) * 100) / 100) : 0;
   const cashBlocked = mode === "CASH" && !canTakeCash;
@@ -169,23 +178,23 @@ export function ReceivePaymentPanel({
           ) : null}
 
           <label className="flex items-center gap-2 text-xs text-slate-600">
-            <input type="checkbox" checked={pickBills} onChange={(e) => setPickBills(e.target.checked)} disabled={owedBills.length === 0} />
+            <input type="checkbox" checked={pickBills} onChange={(e) => setPickBills(e.target.checked)} disabled={pickable.length === 0} />
             Pay particular bills instead of the oldest first
           </label>
           {pickBills ? (
             <ul className="max-h-48 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200 text-sm">
-              {owedBills.map((bill) => (
-                <li key={bill.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+              {pickable.map((row) => (
+                <li key={row.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
                   <label className="flex items-center gap-2">
                     <input
                       type="checkbox"
-                      checked={picked.includes(bill.id)}
-                      onChange={(e) => setPicked((prev) => (e.target.checked ? [...prev, bill.id] : prev.filter((id) => id !== bill.id)))}
+                      checked={picked.includes(row.id)}
+                      onChange={(e) => setPicked((prev) => (e.target.checked ? [...prev, row.id] : prev.filter((id) => id !== row.id)))}
                     />
-                    <span className="font-mono text-xs">{bill.invoiceNo}</span>
-                    <span className="text-xs text-slate-500">{day(bill.createdAt)}</span>
+                    <span className="font-mono text-xs">{row.label}</span>
+                    <span className="text-xs text-slate-500">{day(row.date)}</span>
                   </label>
-                  <span className="tabular-nums">{inr(invoiceDue(bill))}</span>
+                  <span className="tabular-nums">{inr(row.due)}</span>
                 </li>
               ))}
             </ul>

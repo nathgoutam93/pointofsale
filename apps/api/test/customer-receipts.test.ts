@@ -148,3 +148,64 @@ describe('customer receipts', () => {
     expect(res.body.message).toMatch(/spent/);
   });
 });
+
+describe('opening balances', () => {
+  const setOpening = (customerId: string, body: Record<string, unknown>, token = ctx.token) =>
+    t.call('PUT', `/customers/${customerId}/opening-balance?branchId=${ctx.branch.id}`, token, body);
+  const daysAgo = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
+
+  it('count in what the customer owes, ageing and the statement, and are paid first', async () => {
+    const customerId = await newCustomer('Paper Khata');
+    const cashier = await t.cashierWithRegister(admin, ctx.branch.id);
+    expect((await setOpening(customerId, { amount: 5000, asOf: daysAgo(45) }, cashier.token)).status).toBe(403);
+    expect((await setOpening(customerId, { amount: 5000, asOf: daysAgo(-2) })).status).toBe(400);
+    expect((await setOpening(customerId, { amount: 5000, asOf: daysAgo(45), note: 'From the old register' })).body).toMatchObject({ amount: 5000, paid: 0, asOf: daysAgo(45) });
+
+    const account = await t.ok('GET', `/customers/${customerId}/account`, ctx.token);
+    expect(account).toMatchObject({ outstanding: 5000, overdue: 0, openingBalance: { amount: 5000, paid: 0, note: 'From the old register' } });
+    const ageing = await t.ok('GET', `/customers/ageing?branchId=${ctx.branch.id}`, ctx.token);
+    expect(ageing.rows.find((r: { customerId: string }) => r.customerId === customerId)).toMatchObject({ days31to60: 5000, total: 5000 });
+
+    // A new bill, then 6,000 received: the opening balance first, then 1,000 of the bill.
+    const fresh = await creditBill(customerId);
+    const receipt = await t.ok('POST', `/customers/${customerId}/receipts`, ctx.token, { amount: 6000, mode: 'UPI' });
+    expect(receipt.allocations).toEqual([
+      { invoiceId: null, invoiceNo: 'Opening balance', amount: 5000 },
+      { invoiceId: fresh.id, invoiceNo: fresh.invoiceNo, amount: 1000 }
+    ]);
+    expect(receipt.outstandingAfter).toBe(19000);
+
+    const statement = await t.ok('GET', `/customers/${customerId}/statement?from=${daysAgo(60)}&to=${today()}`, ctx.token);
+    expect(statement.entries[0]).toMatchObject({ kind: 'OPENING', debit: 5000, detail: 'From the old register', balance: 5000 });
+    expect(statement.entries.find((e: { kind: string }) => e.kind === 'PAYMENT').detail).toContain('for opening balance, ');
+    expect(statement.closingBalance).toBe(19000);
+    // From after its date, it is in the statement's opening figure.
+    expect((await t.ok('GET', `/customers/${customerId}/statement?from=${daysAgo(10)}&to=${today()}`, ctx.token)).openingBalance).toBe(5000);
+
+    // Can't go below what has been paid off it; cancelling the receipt makes it owe again.
+    expect((await setOpening(customerId, { amount: 4000, asOf: daysAgo(45) })).status).toBe(400);
+    await t.ok('POST', `/customers/${customerId}/receipts/${receipt.id}/cancel`, ctx.token, { reason: 'Bounced' });
+    expect(await outstanding(customerId)).toBe(25000);
+    expect((await setOpening(customerId, { amount: 4000, asOf: daysAgo(45) })).status).toBe(200);
+    expect(await outstanding(customerId)).toBe(24000);
+  });
+
+  it('can be picked like a bill, and count against the credit limit', async () => {
+    const customerId = (await t.ok('POST', '/customers', ctx.token, { branchId: ctx.branch.id, name: 'Limited Khata', creditLimit: 30000 })).id;
+    await setOpening(customerId, { amount: 15000, asOf: daysAgo(5) });
+    const bill = await creditBill(customerId);
+    const openingId = (await t.db.customerOpeningBalance.findUniqueOrThrow({ where: { customerId } })).id;
+    const res = await t.ok('POST', `/customers/${customerId}/receipts`, ctx.token, { amount: 25000, mode: 'CHEQUE', invoiceIds: [bill.id, openingId] });
+    expect(res.allocations.map((a: { invoiceNo: string; amount: number }) => [a.invoiceNo, a.amount])).toEqual([
+      [bill.invoiceNo, 20000],
+      ['Opening balance', 5000]
+    ]);
+
+    // 10,000 still owed on the opening balance: a cashier can't bill 30,000 more on credit.
+    const cashier = await t.cashierWithRegister(admin, ctx.branch.id);
+    const over = await t.call('POST', '/sales/checkout', cashier.token, checkoutBody(ctx.branch.id, customerId, [line(itemId, { qty: 1, rate: 20000 })], []));
+    expect(over.status).toBe(200);
+    const past = await t.call('POST', '/sales/checkout', cashier.token, checkoutBody(ctx.branch.id, customerId, [line(itemId, { qty: 1, rate: 20000 })], []));
+    expect(past.status).toBe(400);
+  });
+});

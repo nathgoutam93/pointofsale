@@ -12,6 +12,7 @@ import { NewCustomerForm } from "./customers/NewCustomerForm";
 import { WalletAdjustForm } from "./customers/WalletAdjustForm";
 import { WalletTopupForm } from "./customers/WalletTopupForm";
 import { ReceivePaymentPanel } from "./customers/ReceivePaymentPanel";
+import { OpeningBalanceForm } from "./customers/OpeningBalanceForm";
 import { BranchPicker } from "../components/BranchPicker";
 import { useManagedBranch } from "../lib/branch";
 import { can } from "../lib/session";
@@ -442,6 +443,7 @@ export function CustomersPage() {
                                 isAdmin={isAdmin}
                                 outstanding={account.data?.outstanding}
                                 owedBills={sales.data ?? []}
+                                opening={account.data?.openingBalance ?? null}
                                 timeZone={businessSettings.data?.timezone}
                             />
                         ) : null}
@@ -455,6 +457,16 @@ export function CustomersPage() {
                                 walletTopupAmount={walletTopupAmount}
                                 setWalletTopupAmount={setWalletTopupAmount}
                                 addWalletCredit={addWalletCredit}
+                            />
+                        ) : null}
+
+                        {!selectedCustomer.isWalkIn && isAdmin ? (
+                            <OpeningBalanceForm
+                                key={`opening-${selectedCustomer.id}`}
+                                customerId={selectedCustomer.id}
+                                branchId={branchId}
+                                opening={account.data?.openingBalance}
+                                today={new Intl.DateTimeFormat("en-CA", { timeZone: businessSettings.data?.timezone }).format(new Date())}
                             />
                         ) : null}
 

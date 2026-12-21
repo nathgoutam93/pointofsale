@@ -28,18 +28,27 @@ test('receive a payment against a customer’s credit bills', async ({ page, req
   await page.goto('/customers');
   await page.getByRole('button', { name: /Sharma Kirana/ }).first().click();
 
+  // ₹500 from their old paper khata.
+  await page.getByRole('button', { name: 'Set', exact: true }).click();
+  await page.getByLabel('Amount owed').fill('500');
+  await page.getByLabel('Note').last().fill('Old khata');
+  await page.getByRole('button', { name: 'Save opening balance' }).click();
+  await expect(page.getByText(/as of \d{4}-\d{2}-\d{2}/)).toBeVisible();
+
   const panel = page.locator('[data-tour="customers-receive"]');
-  await expect(panel).toContainText('Owed now ₹2,000.00');
+  await expect(panel).toContainText('Owed now ₹2,500.00');
   // No register open: cash can't be taken, a bank transfer can.
   await panel.getByLabel('Paid by').selectOption('BANK_TRANSFER');
   await panel.getByLabel('Amount').fill('1500');
   await panel.getByLabel('UTR number').fill('UTR-777');
   await panel.getByLabel('Note').fill('Collected by Ravi');
-  await expect(panel).toContainText('owed after ₹500.00');
+  await expect(panel).toContainText('owed after ₹1,000.00');
   await panel.getByRole('button', { name: 'Record receipt' }).click();
 
-  await expect(panel.getByRole('status')).toContainText('Owed now ₹500.00');
+  // The opening balance is paid first, then the oldest bill.
+  await expect(panel.getByRole('status')).toContainText('paying Opening balance, ');
+  await expect(panel.getByRole('status')).toContainText('Owed now ₹1,000.00');
   await expect(panel).toContainText('Bank transfer UTR-777');
-  await expect(page.getByText('Amount due').locator('..')).toContainText('500.00');
+  await expect(page.getByText('Amount due').locator('..')).toContainText('1,000.00');
   if (process.env.E2E_SCREENSHOTS) await panel.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/receive-payment.png` });
 });

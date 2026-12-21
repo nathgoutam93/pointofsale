@@ -296,6 +296,11 @@ entries. No deletion job. No manual clearing.
   (`customer-receipts.service.ts`), `POST/GET /customers/:id/receipts` and admin cancel, on the
   statement and in register totals (and the fallback copy's register baseline), "Receive
   payment" panel on Customers. Tests: `customer-receipts.test.ts`, e2e `receipts.spec.ts`.
-  Still to do in item 2: opening balances; using an advance automatically on the next credit bill
+  Still to do in item 2: ~~opening balances~~ (done, next entry); using an advance automatically on the next credit bill
   (an advance sits in the wallet for now and can pay a bill at checkout as wallet); a printable
   receipt for the customer.
+- 2026-12-21: item 2, opening balances: `CustomerOpeningBalance` (one per customer, as of a date),
+  `PUT /customers/:id/opening-balance` (admins), counted in outstanding, credit limit, ageing,
+  statement ("Dues before billing here") and the fallback copy's balances; receipts pay it first
+  or when picked, and cancelling reverses it. Opening balance card on Customers for admins.
+  Item 2 is left with: using an advance automatically on the next credit bill; a printable receipt.

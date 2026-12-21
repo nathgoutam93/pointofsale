@@ -176,6 +176,7 @@ export {
   CREDIT_LIMIT_EXCEEDED,
   customerAccountSchema,
   customerReceiptModeSchema,
+  openingBalanceSchema,
   customerReceiptSchema,
   customerSchema,
   customerStatementSchema,

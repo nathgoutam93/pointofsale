@@ -446,6 +446,11 @@ modes can be recorded anywhere. An admin can cancel a receipt entered by mistake
 bills owe again (not for cash once its register is closed, nor once its advance is spent). Not on
 a fallback counter while it works without the server.
 
+Opening balances: an admin can set what a customer owed before the business started billing
+here (their paper khata's balance) and the date it stood at. It counts as their oldest dues: in
+what they owe, their credit limit, ageing (from its date) and statement, and receipts pay it
+first (or when picked). It can be changed later, but not below what receipts have paid off it.
+
 Who may do what, where (`apps/api/src/common/access.service.ts`):
 - **Selling** (POS checkout, returns, taking payments) happens at the branch of the open register.
 - **Managing a branch** (inventory, customers, sales and returns history, branch settings,

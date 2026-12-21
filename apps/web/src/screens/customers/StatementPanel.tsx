@@ -12,7 +12,7 @@ function calendarDate(date: Date, timeZone?: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone }).format(date);
 }
 
-const KIND_LABEL = { BILL: "Bill", PAYMENT: "Payment", RETURN: "Return" } as const;
+const KIND_LABEL = { OPENING: "Dues before billing here", BILL: "Bill", PAYMENT: "Payment", RETURN: "Return" } as const;
 
 /**
  * A customer's statement of account over a period: bills, and the payments and returns taken

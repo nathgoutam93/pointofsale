@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { appContract } from '@pos/contracts';
 import { AccessService } from '../common/access.service';
@@ -170,6 +170,17 @@ export class CustomersController {
   ) {
     const session = getSession(headers);
     return this.receipts.receive(session, await this.branch(session, branchId), customerId, body);
+  }
+
+  @Put('/customers/:id/opening-balance')
+  async setOpeningBalance(
+    @Param('id', ParseUUIDPipe) customerId: string,
+    @Query(CustomersController.branchQuery) { branchId }: Parsed<typeof appContract.customers.getWallet.query>,
+    @Body(new ZodValidationPipe(appContract.customers.setOpeningBalance.body)) body: Parsed<typeof appContract.customers.setOpeningBalance.body>,
+    @Headers() headers: RequestHeaders
+  ) {
+    const session = requireAdminSession(headers);
+    return this.receivables.setOpeningBalance(session, await this.branch(session, branchId), customerId, body);
   }
 
   @Get('/customers/:id/receipts')
