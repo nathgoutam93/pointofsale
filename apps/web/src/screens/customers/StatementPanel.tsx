@@ -5,6 +5,7 @@ import { api, apiErrorMessage, authHeaders } from "../../lib/api";
 import { useIsOffline } from "../../lib/mode";
 import { IconSend } from "../../components/icons";
 import { OnlineOnlyBadge } from "../../components/OnlineOnly";
+import { recentFinancialYears } from "../../lib/period";
 import { inr } from "../route-helpers";
 
 /** YYYY-MM-DD in `timeZone`. */
@@ -78,6 +79,30 @@ export function StatementPanel({
           <p className="mt-0.5 text-xs text-slate-500">Bills, payments and returns, with what was owed after each.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          <div>
+            <label className="field-label" htmlFor="statement-year">Financial year</label>
+            <select
+              id="statement-year"
+              className="field"
+              value={recentFinancialYears().find((year) => year.from === from && year.to === to)?.from ?? ""}
+              onChange={(e) => {
+                const year = recentFinancialYears().find((entry) => entry.from === e.target.value);
+                if (year) {
+                  setFrom(year.from!);
+                  setTo(year.to!);
+                }
+              }}
+            >
+              <option value="" disabled>
+                Choose…
+              </option>
+              {recentFinancialYears().map((year) => (
+                <option key={year.from} value={year.from}>
+                  {year.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="field-label" htmlFor="statement-from">From</label>
             <input id="statement-from" className="field" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />

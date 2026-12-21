@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { api, authHeaders } from "../lib/api";
 import { inr, requireAdmin } from "./route-helpers";
 import { DetailReport } from "./reports/DetailReport";
+import { RegistersReport } from "./reports/RegistersReport";
 
 const ALL_BRANCHES_OPTION = "__all_branches__";
 
@@ -304,6 +305,11 @@ export function ReportsPage() {
         ) : null}
 
         <DetailReport branchId={isAllBranchesSelected ? null : selectedBranchId} timeZone={summary?.timezone} />
+
+        <RegistersReport
+          branchId={isAllBranchesSelected ? null : selectedBranchId}
+          branchLabel={isAllBranchesSelected ? "All branches" : selectedBranch ? `${selectedBranch.name} (${selectedBranch.code})` : ""}
+        />
       </div>
     </section>
   );

@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, authHeaders } from "../../lib/api";
+import { periodQuery, type Period } from "../../lib/period";
 import type { PaymentFilter } from "./types";
 
 /**
@@ -21,6 +22,8 @@ export function useSalesList({
     salesSearch.paymentFilter ?? "ALL",
   );
   const linkedCustomerId = salesSearch.customerId ?? "";
+  // Which days: every date by default (the search reaches every year), or a financial year.
+  const [period, setPeriod] = useState<Period>({});
 
   useEffect(() => {
     setSearchQuery(salesSearch.q ?? "");
@@ -37,7 +40,7 @@ export function useSalesList({
   }, [searchQuery]);
   const SALES_PAGE = 100;
   const salesPages = useInfiniteQuery({
-    queryKey: ["sales-module", branchId, serverSearch, statusFilter, paymentFilter, linkedCustomerId],
+    queryKey: ["sales-module", branchId, serverSearch, statusFilter, paymentFilter, linkedCustomerId, period.from ?? "", period.to ?? ""],
     initialPageParam: null as { before: string; beforeId: string } | null,
     queryFn: async ({ pageParam }) => {
       const res = await api.sales.list({
@@ -48,6 +51,7 @@ export function useSalesList({
           ...(statusFilter !== "ALL" ? { status: statusFilter as "DRAFT" | "SETTLED" | "PARTIALLY_SETTLED" | "CANCELLED" } : {}),
           ...(paymentFilter !== "ALL" ? { owed: paymentFilter === "PENDING" ? "true" : "false" } : {}),
           ...(linkedCustomerId ? { customerId: linkedCustomerId } : {}),
+          ...periodQuery(period),
           ...(pageParam ?? {}),
         },
         extraHeaders: authHeaders(),
@@ -73,6 +77,8 @@ export function useSalesList({
     paymentFilter,
     setPaymentFilter,
     linkedCustomerId,
+    period,
+    setPeriod,
     salesPages,
     sales,
   };

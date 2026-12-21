@@ -38,7 +38,7 @@ export function ReturnsPage() {
   const [message, setMessage] = useState("");
   const receiptPrinting = useReceiptPrinting();
 
-  const { returnPages, returnsList, returnDetail } = useReturns({
+  const { returnPages, returnsList, returnDetail, search: listSearch, setSearch: setListSearch, period, setPeriod } = useReturns({
     branchId: session.branchId,
     selectedReturnId,
     createMode,
@@ -409,6 +409,10 @@ export function ReturnsPage() {
         }}
         returnsList={returnsList}
         returnPages={returnPages}
+        search={listSearch}
+        setSearch={setListSearch}
+        period={period}
+        setPeriod={setPeriod}
         createMode={createMode}
         selectedReturnId={selectedReturnId}
         onSelect={(returnId) => {

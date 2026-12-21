@@ -316,6 +316,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
       { target: "reports-branch", title: "One branch or all", body: "See the figures for a single branch or the whole business.", placement: "left" },
       { target: "reports-periods", title: "How you're doing", body: "Net sales and gross profit for today, this week, this month and all time." },
       { target: "reports-breakdown", title: "The breakdown", body: "Tax, returns, cost of goods, and money collected by cash, card and UPI.", placement: "top" },
+      { target: "reports-registers", title: "Registers for your accountant", body: "Sales, purchases, credit notes and debit notes for a financial year, one row per document with the GST split. Print them or download a CSV.", placement: "top" },
     ],
   },
 

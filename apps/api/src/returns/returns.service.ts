@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { randomUUID } from 'crypto';
 import { DocumentKind, InvoiceStatus, Prisma, RefundMode, StockTxnType, UserRole, WalletTxnType } from '@prisma/client';
 import { creditNoteGstDeadline, invoiceDue, returnLineAmounts, returnRoundOff, splitReturn, type GstAmounts } from '@pos/contracts';
+import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma.service';
 import type { SessionUser } from '../common/types';
 import { toNumber, round2, round3 } from '../common/numbers';
@@ -79,7 +80,8 @@ export class ReturnsService {
     private readonly stock: StockService,
     private readonly customers: CustomersService,
     private readonly registers: RegistersService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
+    private readonly settings: SettingsService
   ) {}
 
   async createReturn(
@@ -380,25 +382,24 @@ export class ReturnsService {
   }
 
   /** A page of the branch's returns, newest first. */
-  async listReturns(branchId: string, filters: PageQuery & { search?: string } = { limit: 100 }) {
+  async listReturns(branchId: string, filters: PageQuery & { search?: string; from?: string; to?: string } = { limit: 100 }) {
     const search = filters.search?.trim();
     const returns = await this.prisma.returnInvoice.findMany({
       where: {
         saleInvoice: { branchId },
-        ...afterCursor(filters),
-        ...(search
-          ? {
-              AND: [
-                {
-                  OR: [
-                    { returnNo: { contains: search, mode: 'insensitive' as const } },
-                    { saleInvoice: { invoiceNo: { contains: search, mode: 'insensitive' as const } } },
-                    { saleInvoice: { customerName: { contains: search, mode: 'insensitive' as const } } }
-                  ]
-                }
-              ]
-            }
-          : {})
+        AND: [
+          await this.settings.dayRange(filters),
+          afterCursor(filters),
+          search
+            ? {
+                OR: [
+                  { returnNo: { contains: search, mode: 'insensitive' as const } },
+                  { saleInvoice: { invoiceNo: { contains: search, mode: 'insensitive' as const } } },
+                  { saleInvoice: { customerName: { contains: search, mode: 'insensitive' as const } } }
+                ]
+              }
+            : {}
+        ]
       },
       take: filters.limit,
       include: {

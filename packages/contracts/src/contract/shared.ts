@@ -165,6 +165,11 @@ export const pageQuerySchema = z.object({
   beforeId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100)
 });
+/**
+ * Only rows made on the days from..to (calendar dates in the business time zone), either end
+ * open. For lists that can reach back years, such as a financial year's bills.
+ */
+export const dayRangeQuerySchema = z.object({ from: calendarDateSchema.optional(), to: calendarDateSchema.optional() });
 /** Query strings arrive as text; z.coerce.boolean() would read "false" as true. */
 export const queryBooleanSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
 

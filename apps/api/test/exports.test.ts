@@ -122,3 +122,74 @@ describe('the sales register', () => {
     expect((await download(`/exports/sales.csv?from=${today()}&to=2000-01-01`, admin)).status).toBe(400);
   });
 });
+
+describe('the registers', () => {
+  const register = (kind: string, branchId: string, from = today(), to = today()) => t.ok('GET', `/reports/registers/${kind}?branchId=${branchId}&from=${from}&to=${to}`, admin);
+  const column = (reg: { columns: { label: string }[] }, label: string) => reg.columns.findIndex((entry) => entry.label === label);
+
+  it('list sales, credit notes, purchases and debit notes with the tax split, and export them', async () => {
+    const branch = await t.branchWithRegister(admin);
+    const item = await t.item(branch.token, branch.branch.id, { sellPrice: 118, taxRate: 18, taxMode: 'INCLUSIVE', stock: 10 });
+    const customer = await t.ok('POST', '/customers', branch.token, { branchId: branch.branch.id, name: 'Register Buyer', phone: '9333300001' });
+    const sell = (paid: number) =>
+      t.ok('POST', '/sales/checkout', branch.token, checkoutBody(branch.branch.id, customer.id, [line(item.id, { qty: 2, rate: 118, taxRate: 18, taxMode: 'INCLUSIVE' })], paid ? [{ mode: 'CASH', amount: paid }] : []));
+    const { invoice: kept } = await sell(236);
+    const { invoice: cancelled } = await sell(0);
+    await t.ok('POST', `/sales/${cancelled.id}/cancel`, admin, { reason: 'Billed twice' });
+    const credit = await t.ok('POST', `/sales/${kept.id}/return`, branch.token, { refundMode: 'CASH', reason: 'Damaged', lines: [{ saleLineId: kept.lines[0].id, qty: 1 }] });
+
+    const sales = await register('sales', branch.branch.id);
+    expect(sales.rows.map((row: unknown[]) => row[column(sales, 'Invoice no.')])).toEqual([kept.invoiceNo, cancelled.invoiceNo]);
+    expect(sales.rows[1][column(sales, 'Status')]).toBe('Cancelled');
+    // The cancelled bill is listed (it used its number) but not counted.
+    expect(sales.totals[0]).toBe('Total');
+    expect(sales.totals[column(sales, 'Taxable value')]).toBe(200);
+    expect(sales.totals[column(sales, 'CGST')]).toBe(18);
+    expect(sales.totals[column(sales, 'Total')]).toBe(236);
+    expect(sales.totals[column(sales, 'Status')]).toBeNull();
+
+    const notes = await register('credit-notes', branch.branch.id);
+    expect(notes.rows).toHaveLength(1);
+    expect(notes.rows[0][column(notes, 'Credit note no.')]).toBe(credit.returnNo);
+    expect(notes.rows[0][column(notes, 'Against invoice')]).toBe(kept.invoiceNo);
+    expect(notes.rows[0][column(notes, 'Total')]).toBe(118);
+    expect(notes.rows[0][column(notes, 'Settled as')]).toBe('Refund CASH 118.00');
+
+    const supplier = await t.ok('POST', '/suppliers', admin, { name: `Register Supplier ${randomUUID().slice(0, 6)}` });
+    const purchase = await t.ok('POST', '/purchases', branch.token, { branchId: branch.branch.id, supplierId: supplier.id, supplierInvoiceNo: 'RS-1', lines: [{ itemId: item.id, qty: 5, unitCost: 100 }] });
+    const debit = await t.ok('POST', `/purchases/${purchase.id}/returns`, branch.token, { lines: [{ purchaseLineId: purchase.lines[0].id, qty: 1 }], reason: 'Damaged in transit' });
+    const purchases = await register('purchases', branch.branch.id);
+    expect(purchases.rows).toHaveLength(1);
+    expect(purchases.rows[0][column(purchases, 'Purchase no.')]).toBe(purchase.purchaseNo);
+    expect(purchases.rows[0][column(purchases, 'Supplier invoice no.')]).toBe('RS-1');
+    expect(purchases.rows[0][column(purchases, 'Total')]).toBe(Number(purchase.grandTotal));
+    expect(purchases.rows[0][column(purchases, 'Returned')]).toBe(Number(debit.totalAmount));
+    const debits = await register('debit-notes', branch.branch.id);
+    expect(debits.rows).toHaveLength(1);
+    expect(debits.rows[0][column(debits, 'Debit note no.')]).toBe(debit.returnNo);
+    expect(debits.rows[0][column(debits, 'Against purchase')]).toBe(purchase.purchaseNo);
+    expect(debits.rows[0][column(debits, 'Reason')]).toBe('Damaged in transit');
+
+    // The CSV: the same rows, the totals last.
+    const res = await download(`/exports/registers/sales.csv?branchId=${branch.branch.id}&from=${today()}&to=${today()}`, admin);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain(`sales-register-${today()}-to-${today()}.csv`);
+    const lines = (await res.text()).replace(/^\uFEFF/, '').trim().split('\r\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(/^Date,Invoice no\.,Branch,Customer,Buyer GSTIN/);
+    expect(lines[3]).toMatch(/^Total,,,,,,200,18,18,0,0,236,/);
+
+    // A day without documents is empty; other days don't leak in.
+    expect((await register('sales', branch.branch.id, '2020-01-01', '2020-01-31')).rows).toEqual([]);
+  });
+
+  it('are for admins, a known kind, and at most three years', async () => {
+    const cashier = await t.cashierWithRegister(admin, ctx.branch.id);
+    expect((await t.call('GET', `/reports/registers/sales?from=${today()}&to=${today()}`, cashier.token)).status).toBe(403);
+    expect((await t.call('GET', `/reports/registers/stock?from=${today()}&to=${today()}`, admin)).status).toBe(400);
+    const tooLong = await t.call('GET', `/reports/registers/sales?from=2020-04-01&to=2024-03-31`, admin);
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.message).toMatch(/at most three years/);
+    expect((await t.call('GET', `/reports/registers/purchases?from=2023-04-01&to=2026-03-31`, admin)).status).toBe(200);
+  });
+});

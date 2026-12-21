@@ -74,3 +74,40 @@ describe('list paging', () => {
     expect(older.some((row) => movements.some((seen) => seen.id === row.id))).toBe(false);
   });
 });
+
+describe('lists over years', () => {
+  it('find a bill from two years ago by its number, and narrow sales, credit notes and purchases to a financial year', async () => {
+    const sell = async () => (await t.ok('POST', '/sales/checkout', ctx.token, checkoutBody(ctx.branch.id, customerId, [line(itemId)], [{ mode: 'CASH', amount: 100 }]))).invoice;
+    const old = await sell();
+    const recent = await sell();
+    // The old bill and a credit note against it, two financial years back (FY 2024-25).
+    const credit = await t.ok('POST', `/sales/${old.id}/return`, ctx.token, { refundMode: 'CASH', reason: 'Damaged', lines: [{ saleLineId: old.lines[0].id, qty: 1 }] });
+    const then = new Date('2024-11-15T06:30:00Z');
+    await t.db.saleInvoice.update({ where: { id: old.id }, data: { createdAt: then } });
+    await t.db.returnInvoice.update({ where: { id: credit.id }, data: { createdAt: then } });
+
+    // Search reaches every year.
+    const found: Row[] = await t.ok('GET', `/sales?branchId=${ctx.branch.id}&search=${old.invoiceNo}`, ctx.token);
+    expect(found.map((row) => row.id)).toEqual([old.id]);
+    // A financial year holds only its own bills.
+    const fy = '&from=2024-04-01&to=2025-03-31';
+    expect((await t.ok('GET', `/sales?branchId=${ctx.branch.id}${fy}`, ctx.token)).map((row: Row) => row.id)).toEqual([old.id]);
+    const sinceThen: Row[] = await t.ok('GET', `/sales?branchId=${ctx.branch.id}&from=2025-04-01`, ctx.token);
+    expect(sinceThen.some((row) => row.id === recent.id) && !sinceThen.some((row) => row.id === old.id)).toBe(true);
+    // The day itself, in the business time zone.
+    expect((await t.ok('GET', `/sales?branchId=${ctx.branch.id}&from=2024-11-15&to=2024-11-15`, ctx.token)).map((row: Row) => row.id)).toEqual([old.id]);
+    expect((await t.ok('GET', `/returns?branchId=${ctx.branch.id}${fy}`, ctx.token)).map((row: Row) => row.id)).toEqual([credit.id]);
+    expect((await t.call('GET', `/sales?branchId=${ctx.branch.id}&from=2025-01-01&to=2024-01-01`, ctx.token)).status).toBe(400);
+
+    // Purchases page and narrow the same way.
+    const buy = (no: string) => t.ok('POST', '/purchases', ctx.token, { branchId: ctx.branch.id, supplierName: 'Years Supplier', supplierInvoiceNo: no, lines: [{ itemId, qty: 1, unitCost: 10 }] });
+    const first = await buy('YS-OLD');
+    const second = await buy('YS-NEW');
+    await t.db.purchase.update({ where: { id: first.id }, data: { createdAt: then } });
+    expect((await t.ok('GET', `/purchases?branchId=${ctx.branch.id}${fy}`, ctx.token)).map((row: Row) => row.id)).toEqual([first.id]);
+    expect((await t.ok('GET', `/purchases?branchId=${ctx.branch.id}&search=ys-new`, ctx.token)).map((row: Row) => row.id)).toEqual([second.id]);
+    const page: Row[] = await t.ok('GET', `/purchases?branchId=${ctx.branch.id}&limit=1`, ctx.token);
+    expect(page.map((row) => row.id)).toEqual([second.id]);
+    expect((await t.ok('GET', `/purchases?branchId=${ctx.branch.id}&limit=1${pageAfter(page)}`, ctx.token)).map((row: Row) => row.id)).toEqual([first.id]);
+  });
+});

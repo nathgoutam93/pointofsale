@@ -1,7 +1,7 @@
 // Purchases from suppliers, goods sent back to them (debit notes), and supplier accounts.
 import { z } from 'zod';
 import { batchInputSchema } from './inventory.js';
-import { c, calendarDateSchema, gstinSchema, moneySchema, pageQuerySchema, requiredText, supplierPaymentModeSchema, taxRateSchema, uniqueBy } from './shared.js';
+import { c, calendarDateSchema, dayRangeQuerySchema, gstinSchema, moneySchema, pageQuerySchema, requiredText, supplierPaymentModeSchema, taxRateSchema, uniqueBy } from './shared.js';
 
 /** For items that track batches: the batch it comes in, and its expiry date. */
 const purchaseLineInputSchema = batchInputSchema.extend({
@@ -196,7 +196,13 @@ export const purchasesRoutes = c.router({
   list: {
     method: 'GET',
     path: '/purchases',
-    query: z.object({ branchId: z.string().uuid(), supplierId: z.string().uuid().optional() }),
+    /** A page of the branch's purchases, newest first. */
+    query: pageQuerySchema.merge(dayRangeQuerySchema).extend({
+      branchId: z.string().uuid(),
+      supplierId: z.string().uuid().optional(),
+      /** In the purchase number, the supplier's name or their invoice number. */
+      search: z.string().trim().max(100).optional()
+    }),
     responses: { 200: z.array(purchaseSchema) }
   },
   get: {

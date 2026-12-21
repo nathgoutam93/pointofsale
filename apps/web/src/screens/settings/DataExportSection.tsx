@@ -1,26 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiErrorMessage, apiFetch } from "../../lib/api";
+import { saveAnswer } from "../../lib/download";
 import { useIsOffline } from "../../lib/mode";
 
 /** YYYY-MM-DD in `timeZone`. */
 const calendarDate = (date: Date, timeZone?: string) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(date);
-
-/** Saves a downloaded answer as a file, named as the server says (or `fallbackName`). */
-async function saveAnswer(path: string, fallbackName: string) {
-  const res = await apiFetch(path);
-  if (!res.ok) throw new Error(apiErrorMessage(await res.json().catch(() => null), "The download failed."));
-  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await res.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return name;
-}
 
 /**
  * The business's data to take away: the sales register as CSV (for an accountant), and,

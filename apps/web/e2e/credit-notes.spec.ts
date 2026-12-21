@@ -55,7 +55,7 @@ test('make credit notes that settle other bills, then keep value for replacement
 
   // The second: nothing owed now; a named customer gets an advance by default, here replacement goods.
   await makeNote();
-  const settle = page.getByRole('combobox');
+  const settle = page.getByLabel('What is left');
   await expect(settle).toHaveValue('WALLET');
   await settle.selectOption('REPLACEMENT');
   await expect(page.getByText('For replacement goods')).toBeVisible();

@@ -368,3 +368,23 @@ entries. No deletion job. No manual clearing.
     later cancelled (it is money taken); the refund shows in the register.
   - Tests: `cancellation.test.ts` (rule incl. the 1 Oct / 11 Nov example, API), reworked cashier
     test in `checkout.test.ts`, e2e `cancel.spec.ts`.
+- 2026-12-21: item 7, registers and financial-year filtering:
+  - `apps/api/src/exports/registers.ts` (`DocumentRegistersService`): the four registers as
+    columns, rows and totals, served by `GET /reports/registers/:kind` (table) and
+    `GET /exports/registers/:kind.csv` (same rows, totals last). Admins; one branch or all they
+    manage; at most three years. Cancelled invoices listed, not totalled. Credit notes show how
+    they were settled; purchases ITC and what went back; debit notes ITC reversed and reason.
+    The old `/exports/sales.csv` (Settings → Data) stays.
+  - `from`/`to` (calendar days in the business time zone, `SettingsService.dayRange`) on
+    `/sales`, `/returns` and `/purchases`. Purchases now come a page at a time with a search
+    (was the newest 200, no search).
+  - Web: `PeriodPicker` (All dates, the last six financial years, custom) on Sales, Credit Notes
+    and Purchases; a financial-year choice on the customer statement; Registers on Reports with
+    Print (A4 landscape) and Download CSV.
+  - Indexes: checked with 160,000 bills in one branch (about three years at 150 a day). A year's
+    page uses `SaleInvoice(branchId, createdAt)`: 0.2 ms. A search for a number not on screen
+    scans the branch's bills: about 100 ms. Good enough; a trigram index can come later if a
+    business grows well past that.
+  - Two clicks: type the number in Sales search (any year) and click the bill; or pick the year.
+  - Tests: registers and limits in `exports.test.ts`; a two-year-old bill, credit note and
+    purchase in `list-paging.test.ts`; `period.test.ts`; e2e `registers.spec.ts`.

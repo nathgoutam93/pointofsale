@@ -14,6 +14,29 @@ export const salesExportQuerySchema = z
   .object({ branchId: z.string().uuid().optional(), from: calendarDateSchema, to: calendarDateSchema })
   .refine((query) => query.from <= query.to, { message: 'The start date must be on or before the end date', path: ['to'] });
 
+/** The four registers an accountant keeps. */
+export const registerKindSchema = z.enum(['sales', 'purchases', 'credit-notes', 'debit-notes']);
+export type RegisterKind = z.infer<typeof registerKindSchema>;
+
+/** A register's period and branch: GET /reports/registers/:kind and GET /exports/registers/:kind.csv. At most 3 years. */
+export const registerQuerySchema = salesExportQuerySchema;
+
+const registerCellSchema = z.union([z.string(), z.number(), z.null()]);
+
+/**
+ * A register: one row per document, oldest first, cells in the order of `columns`; `totals`
+ * sums the money columns (cancelled invoices are listed but not counted).
+ */
+export const registerSchema = z.object({
+  kind: registerKindSchema,
+  from: z.string(),
+  to: z.string(),
+  columns: z.array(z.object({ label: z.string(), money: z.boolean().optional() })),
+  rows: z.array(z.array(registerCellSchema)),
+  totals: z.array(registerCellSchema)
+});
+export type Register = z.infer<typeof registerSchema>;
+
 const reportRangeSchema = z.object({
   label: z.string(),
   startDate: z.string().datetime().nullable(),
@@ -294,5 +317,13 @@ export const reportsRoutes = c.router({
       to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Use YYYY-MM-DD' })
     }),
     responses: { 200: reportDetailSchema }
+  },
+  /** Admins: a register (sales, purchases, credit notes or debit notes) for a period, one branch or every branch they manage. */
+  register: {
+    method: 'GET',
+    path: '/reports/registers/:kind',
+    pathParams: z.object({ kind: registerKindSchema }),
+    query: registerQuerySchema,
+    responses: { 200: registerSchema }
   }
 });

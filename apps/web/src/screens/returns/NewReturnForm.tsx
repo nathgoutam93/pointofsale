@@ -135,10 +135,11 @@ export function NewReturnForm({
         </div>
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor="credit-note-left">
             What is left
           </label>
           <select
+            id="credit-note-left"
             className="field"
             value={refundMode}
             disabled={totalReturnAmount > 0 && handBack === 0}

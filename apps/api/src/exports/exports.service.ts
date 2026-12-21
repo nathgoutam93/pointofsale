@@ -1,45 +1,22 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { APP_VERSION, gstStateLabel } from '@pos/contracts';
-import { InvoiceStatus, RefundMode } from '@prisma/client';
 import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createBackup } from '../backup/local-backup';
+import { InvoiceStatus } from '@prisma/client';
 import { round2, toNumber } from '../common/numbers';
 import { uploadsDir } from '../common/uploads';
 import { PrismaService } from '../prisma.service';
 import { localDate, startOfLocalDay } from '../reports/zoned-dates';
 import { SettingsService } from '../settings/settings.service';
 import { currentBusiness } from '../tenancy/tenant-context';
+import { csvField, SETTLED_AS, STATUS_LABEL } from './registers';
 
 /** One full export at a time per business, and a few an hour: each reads every table. */
 const EXPORTS_PER_HOUR = 6;
 const running = new Set<string>();
 const recent = new Map<string, number[]>();
-
-/** A CSV field: quoted when it has a comma, quote or line break; a leading = + - @ is defused for spreadsheets. */
-function csvField(value: string | number | null | undefined) {
-  if (value === null || value === undefined) return '';
-  let text = String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-/** How what was left of a credit note went. */
-const SETTLED_AS: Record<RefundMode, string> = {
-  CASH: 'Refund CASH',
-  UPI: 'Refund UPI',
-  BANK_TRANSFER: 'Refund BANK',
-  WALLET: 'Advance',
-  REPLACEMENT: 'For replacement'
-};
-
-const STATUS_LABEL: Record<InvoiceStatus, string> = {
-  DRAFT: 'Unpaid',
-  PARTIALLY_SETTLED: 'Part paid',
-  SETTLED: 'Paid',
-  CANCELLED: 'Cancelled'
-};
 
 /**
  * A business's data to take away: everything, in the local backup format (an offline install

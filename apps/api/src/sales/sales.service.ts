@@ -523,12 +523,13 @@ export class SalesService {
     return invoice?.branchId ?? null;
   }
 
-  /** A page of the branch's bills, newest first, matching the filters. */
+  /** A page of the branch's bills, newest first, matching the filters. Search reaches every year unless from/to narrow it. */
   async listSales(
     branchId: string,
-    filters: PageQuery & { search?: string; status?: InvoiceStatus; owed?: boolean; customerId?: string } = { limit: 100 }
+    filters: PageQuery & { search?: string; status?: InvoiceStatus; owed?: boolean; customerId?: string; from?: string; to?: string } = { limit: 100 }
   ) {
     const search = filters.search?.trim();
+    const days = await this.settings.dayRange(filters);
     const owedIds =
       filters.owed === undefined
         ? undefined
@@ -544,21 +545,20 @@ export class SalesService {
         ...(filters.status ? { status: filters.status } : {}),
         ...(filters.customerId ? { customerId: filters.customerId } : {}),
         ...(owedIds ? (filters.owed ? { id: { in: owedIds } } : { id: { notIn: owedIds } }) : {}),
-        ...(search
-          ? {
-              AND: [
-                {
-                  OR: [
-                    { invoiceNo: { contains: search, mode: 'insensitive' as const } },
-                    { customerName: { contains: search, mode: 'insensitive' as const } },
-                    { customerPhone: { contains: search } },
-                    { createdByName: { contains: search, mode: 'insensitive' as const } }
-                  ]
-                },
-                afterCursor(filters)
-              ]
-            }
-          : afterCursor(filters))
+        AND: [
+          days,
+          afterCursor(filters),
+          search
+            ? {
+                OR: [
+                  { invoiceNo: { contains: search, mode: 'insensitive' as const } },
+                  { customerName: { contains: search, mode: 'insensitive' as const } },
+                  { customerPhone: { contains: search } },
+                  { createdByName: { contains: search, mode: 'insensitive' as const } }
+                ]
+              }
+            : {}
+        ]
       },
       orderBy: newestFirst,
       take: filters.limit,

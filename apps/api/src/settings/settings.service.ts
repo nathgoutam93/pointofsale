@@ -49,6 +49,21 @@ export class SettingsService {
     });
   }
 
+  /**
+   * Where createdAt falls on the days from..to in the business time zone, either end open; {}
+   * for neither. For lists that can reach back years.
+   */
+  async dayRange(range: { from?: string; to?: string }): Promise<{ createdAt?: { gte?: Date; lt?: Date } }> {
+    if (!range.from && !range.to) return {};
+    if (range.from && range.to && range.from > range.to) throw new BadRequestException('The start date must be on or before the end date');
+    const { timezone } = await this.ensureBusinessSettings();
+    const startOf = (date: string, plusDays = 0) => {
+      const [year, month, day] = date.split('-').map(Number);
+      return startOfLocalDay(year, month, day + plusDays, timezone);
+    };
+    return { createdAt: { ...(range.from ? { gte: startOf(range.from) } : {}), ...(range.to ? { lt: startOf(range.to, 1) } : {}) } };
+  }
+
   private async toBusinessSettingsResponse(settings: Awaited<ReturnType<SettingsService['ensureBusinessSettings']>>) {
     const { taxpayerType, compositionCategory } = await this.taxpayerTypeAt(new Date());
     return {

@@ -60,6 +60,8 @@ export function SalesPage() {
     paymentFilter,
     setPaymentFilter,
     linkedCustomerId,
+    period,
+    setPeriod,
     salesPages,
     sales,
   } = useSalesList({ branchId, salesSearch });
@@ -275,6 +277,8 @@ export function SalesPage() {
               linkedCustomerId={linkedCustomerId}
               linkedCustomer={linkedCustomer}
               hasNextPage={salesPages.hasNextPage}
+              period={period}
+              setPeriod={setPeriod}
             />
 
             <SalesList

@@ -12,6 +12,7 @@ import {
   gstSupplyTypeSchema,
   invoiceStatusSchema,
   moneySchema,
+  dayRangeQuerySchema,
   pageQuerySchema,
   paymentModeSchema,
   queryBooleanSchema,
@@ -348,9 +349,9 @@ export const salesRoutes = c.router({
     method: 'GET',
     path: '/sales',
     /** A page of the branch's bills, newest first, matching the filters. */
-    query: pageQuerySchema.extend({
+    query: pageQuerySchema.merge(dayRangeQuerySchema).extend({
       branchId: z.string().uuid(),
-      /** In the bill number, customer's name or phone, or who made it. */
+      /** In the bill number, customer's name or phone, or who made it. Any year, unless from/to narrow it. */
       search: z.string().trim().max(100).optional(),
       status: invoiceStatusSchema.optional(),
       /** true: only bills with money still owed; false: only those without. */
@@ -410,7 +411,7 @@ export const returnsRoutes = c.router({
     method: 'GET',
     path: '/returns',
     /** A page of the branch's returns, newest first. Default: the open register's branch; admins may name any branch they manage. */
-    query: pageQuerySchema.extend({
+    query: pageQuerySchema.merge(dayRangeQuerySchema).extend({
       branchId: z.string().uuid().optional(),
       /** In the return or bill number, or the customer's name. */
       search: z.string().trim().max(100).optional()
