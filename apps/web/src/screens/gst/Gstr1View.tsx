@@ -91,7 +91,7 @@ export function Gstr1View({ gstin, period }: { gstin: string; period: GstPeriod 
             title="Credit notes for B2CL invoices (CDNUR)"
             headers={["Credit note", "Date", "Place of supply", "Value"]}
             rows={data.summary.cdnur.map((r) => [r.nt_num, r.nt_dt, gstStateLabel(r.pos), r.val])}
-            empty="None. Returns of other sales are netted into B2CS and nil figures above."
+            empty="None. Credit notes on other sales are netted into B2CS and nil figures above."
           />
           <Table
             title="Nil rated, exempt and non-GST"

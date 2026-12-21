@@ -34,7 +34,7 @@ export function useBusinessSettingsMutations({
       const returnWindowText = businessForm.returnWindowDays.trim();
       const returnWindowDays = returnWindowText === "" ? null : Number(returnWindowText);
       if (returnWindowDays !== null && (!Number.isInteger(returnWindowDays) || returnWindowDays < 0 || returnWindowDays > 3650)) {
-        throw new Error("Return window must be a whole number of days, or empty for no limit.");
+        throw new Error("Credit note window must be a whole number of days, or empty for no limit.");
       }
       const res = await api.business.update({
         body: {

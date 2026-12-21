@@ -49,7 +49,7 @@ export type PostPaymentSummary = {
   gst: InvoiceGst;
 };
 
-export type PaymentMode = "CASH" | "CARD" | "UPI" | "WALLET";
+export type PaymentMode = "CASH" | "CARD" | "UPI" | "WALLET" | "CREDIT_NOTE";
 export type PaymentMethod = PaymentMode | "CREDIT";
 
 export type LeaveChoice = "save" | "discard" | "stay";

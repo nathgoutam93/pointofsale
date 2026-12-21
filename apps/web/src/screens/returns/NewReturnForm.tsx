@@ -4,9 +4,18 @@ import { formatQty } from "./returnQty";
 import type { ReturnLine, ReturnRefundMode } from "./types";
 import type { ReturnableInvoice } from "./useBillSearch";
 
+const REFUND_OPTIONS: Array<{ mode: ReturnRefundMode; label: string; named?: true }> = [
+  { mode: "WALLET", label: "Keep as advance", named: true },
+  { mode: "CASH", label: "Refund in cash" },
+  { mode: "UPI", label: "Refund by UPI" },
+  { mode: "BANK_TRANSFER", label: "Refund by bank transfer" },
+  { mode: "REPLACEMENT", label: "Replacement goods" },
+];
+
 /**
- * Making a return: find the bill, enter what comes back line by line, how it is refunded and
- * why. What the bill still owes is taken off first; only the rest is refunded.
+ * Making a credit note: find the bill, enter what comes back line by line, how the rest is settled
+ * and why. What the bill still owes is taken off first, then (for a named customer) what they owe
+ * on other bills; only what is left is refunded, kept as an advance or kept for replacement goods.
  */
 export function NewReturnForm({
   onCancel,
@@ -22,6 +31,12 @@ export function NewReturnForm({
   roundOff,
   returnSplit,
   walletAllowed,
+  onFallback,
+  refundReference,
+  setRefundReference,
+  owedElsewhere,
+  otherBillsAdjusted,
+  handBack,
   selectedInvoice,
   selectedCustomer,
   selectedDue,
@@ -47,8 +62,18 @@ export function NewReturnForm({
   roundOff: number;
   /** How the return splits between what is still owed and what is refunded. */
   returnSplit: ReturnType<typeof splitReturn>;
-  /** Wallet credit only for registered customers. */
+  /** A named customer (not the walk-in): advances, and their other bills. */
   walletAllowed: boolean;
+  /** On a fallback counter only cash can be handed back. */
+  onFallback: boolean;
+  refundReference: string;
+  setRefundReference: (reference: string) => void;
+  /** What the customer owes on other bills and their opening balance. */
+  owedElsewhere: number;
+  /** How much of this credit note comes off those. */
+  otherBillsAdjusted: number;
+  /** What is left to refund, keep as an advance or keep for replacement goods. */
+  handBack: number;
   selectedInvoice: ReturnableInvoice | null;
   selectedCustomer: { name: string; isWalkIn: boolean } | undefined;
   /** What is still owed on the selected bill. */
@@ -65,7 +90,7 @@ export function NewReturnForm({
   return (
     <div className="card mx-auto max-w-5xl p-5">
       <div className="mb-4 flex items-center justify-between gap-2">
-        <h3 className="page-title">New Return</h3>
+        <h3 className="page-title">New Credit Note</h3>
         <button
           type="button"
           className="btn-ghost"
@@ -111,24 +136,42 @@ export function NewReturnForm({
 
         <div>
           <label className="field-label">
-            Refund Mode
+            What is left
           </label>
           <select
             className="field"
             value={refundMode}
-            disabled={totalReturnAmount > 0 && returnSplit.refundAmount === 0}
+            disabled={totalReturnAmount > 0 && handBack === 0}
             onChange={(e) => setRefundMode(e.target.value as ReturnRefundMode)}
           >
-            <option value="CASH">Cash Refund</option>
-            {walletAllowed ? <option value="WALLET">Wallet Credit</option> : null}
+            {REFUND_OPTIONS.filter((option) => (onFallback ? option.mode === "CASH" : walletAllowed || !option.named)).map((option) => (
+              <option key={option.mode} value={option.mode}>
+                {option.label}
+              </option>
+            ))}
           </select>
-          {totalReturnAmount > 0 && returnSplit.refundAmount === 0 ? (
-            <p className="mt-1 text-xs text-slate-500">Nothing to refund: it all comes off what the customer owes.</p>
+          {totalReturnAmount > 0 && handBack === 0 ? (
+            <p className="mt-1 text-xs text-slate-500">Nothing is left: it all comes off what the customer owes.</p>
           ) : null}
-          {!walletAllowed ? (
-            <p className="mt-1 text-xs text-amber-700">
-              Wallet credit is available only for registered customers.
+          {refundMode === "UPI" || refundMode === "BANK_TRANSFER" ? (
+            <input
+              className="field mt-2"
+              maxLength={100}
+              placeholder={refundMode === "UPI" ? "UPI reference (optional)" : "Bank reference (optional)"}
+              value={refundReference}
+              onChange={(e) => setRefundReference(e.target.value)}
+            />
+          ) : null}
+          {refundMode === "REPLACEMENT" ? (
+            <p className="mt-1 text-xs text-slate-500">
+              The credit note pays for the replacement: at the counter choose Credit note and give its number. What is
+              not used stays on it.
             </p>
+          ) : null}
+          {onFallback ? (
+            <p className="mt-1 text-xs text-amber-700">Working offline: only a cash refund is possible until the server is back.</p>
+          ) : !walletAllowed ? (
+            <p className="mt-1 text-xs text-slate-500">An unregistered buyer gets a refund or replacement goods.</p>
           ) : null}
         </div>
       </div>
@@ -144,7 +187,13 @@ export function NewReturnForm({
           {selectedDue > 0 ? (
             <p className="mt-1 text-amber-800">
               <span className="font-semibold">Still owed:</span> {inr(selectedDue)} of {inr(selectedInvoice.grandTotal)}. A
-              return comes off this first; only the rest is refunded.
+              credit note comes off this first.
+            </p>
+          ) : null}
+          {owedElsewhere > 0 ? (
+            <p className="mt-1 text-amber-800">
+              <span className="font-semibold">Owed on other bills:</span> {inr(owedElsewhere)}. What is left comes off that
+              next, oldest first.
             </p>
           ) : null}
         </div>
@@ -192,7 +241,7 @@ export function NewReturnForm({
                   <td className="px-2 py-2 text-right">{inr(roundOff)}</td>
                 </tr>
               ) : null}
-              {returnSplit.dueAdjusted > 0 ? (
+              {returnSplit.dueAdjusted > 0 || otherBillsAdjusted > 0 ? (
                 <>
                   <tr className="border-t border-slate-200">
                     <td colSpan={5} className="px-2 py-2 text-right text-slate-600">
@@ -200,20 +249,30 @@ export function NewReturnForm({
                     </td>
                     <td className="px-2 py-2 text-right font-medium text-slate-900">{inr(totalReturnAmount)}</td>
                   </tr>
-                  <tr>
-                    <td colSpan={5} className="px-2 py-2 text-right text-slate-600">
-                      Taken off amount due
-                    </td>
-                    <td className="px-2 py-2 text-right font-medium text-slate-900">{inr(returnSplit.dueAdjusted)}</td>
-                  </tr>
+                  {returnSplit.dueAdjusted > 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-2 py-2 text-right text-slate-600">
+                        Taken off this bill
+                      </td>
+                      <td className="px-2 py-2 text-right font-medium text-slate-900">{inr(returnSplit.dueAdjusted)}</td>
+                    </tr>
+                  ) : null}
+                  {otherBillsAdjusted > 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-2 py-2 text-right text-slate-600">
+                        Taken off other bills
+                      </td>
+                      <td className="px-2 py-2 text-right font-medium text-slate-900">{inr(otherBillsAdjusted)}</td>
+                    </tr>
+                  ) : null}
                 </>
               ) : null}
               <tr className="border-t border-slate-200">
                 <td colSpan={5} className="px-2 py-3 text-right font-semibold text-slate-700">
-                  Total Refund
+                  {refundMode === "WALLET" ? "Kept as advance" : refundMode === "REPLACEMENT" ? "For replacement goods" : "Refund"}
                 </td>
                 <td className="px-2 py-3 text-right text-base font-bold text-slate-900">
-                  {inr(returnSplit.refundAmount)}
+                  {inr(handBack)}
                 </td>
               </tr>
             </tfoot>
@@ -237,7 +296,7 @@ export function NewReturnForm({
         disabled={createReturn.isPending || !selectedInvoiceId || returnLines.length === 0 || reason.trim().length < 3}
         onClick={() => createReturn.mutate()}
       >
-        {createReturn.isPending ? "Processing Return..." : "Create Return"}
+        {createReturn.isPending ? "Making credit note..." : "Make credit note"}
       </button>
 
       {message ? (

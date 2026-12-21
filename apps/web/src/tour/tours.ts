@@ -138,16 +138,16 @@ export const PAGE_TOURS: Record<string, PageTour> = {
   },
 
   "/returns": {
-    title: "Returns",
+    title: "Credit Notes",
     steps: [
       {
         target: "returns-new",
-        title: "Take a return",
-        body: "Find the bill, enter how many of each item came back and why. The goods go back into stock and you choose how to refund.",
+        title: "Make a credit note",
+        body: "Find the bill, enter how many of each item came back and why. The goods go back into stock. The value comes off what the customer owes first; the rest is refunded, kept as an advance, or kept for replacement goods.",
         gif: "returns-new",
       },
-      { target: "returns-list", title: "Returns made", body: "Every return at this branch, newest first.", placement: "right" },
-      { target: "returns-details", title: "Return details", body: "Pick a return to see what came back and to print its receipt.", placement: "left" },
+      { target: "returns-list", title: "Credit notes made", body: "Every credit note at this branch, newest first.", placement: "right" },
+      { target: "returns-details", title: "Credit note details", body: "Pick a credit note to see what came back, how it was settled, and to print it.", placement: "left" },
     ],
   },
 

@@ -88,6 +88,15 @@ export function PaymentModal({
                   Wallet Balance: {inr(walletBalance)}
                 </p>
               ) : null}
+              {payment.method === "CREDIT_NOTE" ? (
+                <input
+                  className="field mx-auto mt-3 max-w-xs text-center"
+                  placeholder="Credit note number"
+                  aria-label="Credit note number"
+                  value={payment.creditNoteNo}
+                  onChange={(e) => payment.setCreditNoteNo(e.target.value)}
+                />
+              ) : null}
             </div>
 
             <div className="mt-8 space-y-2">
@@ -107,7 +116,9 @@ export function PaymentModal({
                   <p className="text-sm font-semibold text-slate-800">
                     {line.mode === "WALLET"
                       ? "Customer Account"
-                      : line.mode}
+                      : line.mode === "CREDIT_NOTE"
+                        ? `Credit note ${line.reference ?? ""}`
+                        : line.mode}
                   </p>
                   <div className="flex items-center gap-3">
                     <p className="text-base font-semibold text-slate-900 tabular-nums">
@@ -165,7 +176,7 @@ export function PaymentModal({
           payment.lines.length > 0 &&
           !payment.matchesTotal ? (
             <p className="mt-2 text-sm text-rose-700">
-              Walk-in payment must be exactly {inr(total)}. Current:{" "}
+              A buyer not on file pays exactly {inr(total)}. Current:{" "}
               {inr(payment.totalPaid)}.
             </p>
           ) : null}

@@ -161,7 +161,7 @@ export function sampleReceiptDocument(branding: ReceiptBranding, options: { titl
       { label: "Date", value: formatReceiptDate(now) },
       { label: "Time", value: formatReceiptTime(now) },
       { key: "cashier", label: "Cashier", value: "cashier" },
-      { key: "customer", label: "Customer", value: "Walk In Customer" },
+      { key: "customer", label: "Customer", value: "Ramesh Kumar" },
     ],
     barcodeValue: "SAMPLE/0001",
     items,

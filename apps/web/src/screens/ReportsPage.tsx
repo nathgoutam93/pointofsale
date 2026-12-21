@@ -144,7 +144,7 @@ export function ReportsPage() {
   const rows: Array<{ label: string; value: (r: (typeof ranges)[number]) => number; emphasis?: boolean }> = [
     { label: "Sales incl. tax", value: (r) => r.grossSales },
     { label: "Tax collected", value: (r) => r.taxCollected },
-    { label: "Returns before tax", value: (r) => r.returnsNet },
+    { label: "Credit notes before tax", value: (r) => r.returnsNet },
     { label: "Net sales (excl. tax)", value: (r) => r.netSales, emphasis: true },
     { label: "Cost of goods sold", value: (r) => r.costOfGoodsSold },
     { label: "Gross profit", value: (r) => r.grossProfit, emphasis: true },

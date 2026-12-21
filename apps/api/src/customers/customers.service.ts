@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { UNREGISTERED_BUYER_NAME } from '@pos/contracts';
 import { CustomerScope, PaymentMode, Prisma, WalletTxnType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { round2, toNumber } from '../common/numbers';
@@ -46,7 +47,7 @@ export class CustomersService {
         data: {
           branchId,
           code: `CUST-${seq.branchCode}-${String(seq.seq).padStart(6, '0')}`,
-          name: 'Walk In Customer',
+          name: UNREGISTERED_BUYER_NAME,
           isWalkIn: true
         }
       });

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { computeSaleTotals } from "@pos/contracts";
+import { useFallbackStatus } from "../lib/fallback";
+import { computeSaleTotals, UNREGISTERED_DETAILS_FROM } from "@pos/contracts";
 import { receiptPrinterSettings, useReceiptPrinting } from "../lib/printing";
 import { removeDrafts, upsertDraft } from "../lib/draftStore";
 import { inr, requireOperationalSession } from "./route-helpers";
@@ -41,6 +42,7 @@ export function PosPage() {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [walkInCustomerName, setWalkInCustomerName] = useState("");
   const [walkInCustomerPhone, setWalkInCustomerPhone] = useState("");
+  const [walkInCustomerAddress, setWalkInCustomerAddress] = useState("");
   // The state goods are shipped to; null for a counter sale (the branch's own state).
   const [placeOfSupply, setPlaceOfSupply] = useState<string | null>(null);
   // A registered buyer's order or reference number, printed on their bill.
@@ -178,12 +180,26 @@ export function PosPage() {
   // name one, so the choice only counts for a regular branch with its state set.
   const placeOfSupplyChoice =
     chargeTax && branchStateCode && placeOfSupply && placeOfSupply !== branchStateCode ? placeOfSupply : null;
-  const payment = usePayment({ total, isWalkInSelected, walletBalance });
+  // A credit note is checked against the server, so a fallback counter can't take one.
+  const onFallback = !!useFallbackStatus()?.active;
+  const payment = usePayment({ total, isWalkInSelected, walletBalance, creditNoteAllowed: !onFallback });
 
+  // Rule 46: a tax invoice of ₹50,000 or more to an unregistered buyer records their name, address and state.
+  const needsBuyerDetails =
+    chargeTax && total >= UNREGISTERED_DETAILS_FROM && (isWalkInSelected || !selectedCustomer?.gstin);
   const openPayment = () => {
     if (cart.length === 0) {
       setMessage("Cart is empty");
       return;
+    }
+    if (needsBuyerDetails) {
+      const missing = isWalkInSelected
+        ? [walkInCustomerName.trim() ? null : "name", walkInCustomerAddress.trim() ? null : "address"].filter(Boolean)
+        : selectedCustomer?.address?.trim() ? [] : ["address"];
+      if (missing.length > 0) {
+        setMessage(`A tax invoice of ₹50,000 or more to an unregistered buyer needs their ${missing.join(" and ")}.`);
+        return;
+      }
     }
     payment.start();
   };
@@ -212,6 +228,7 @@ export function PosPage() {
     setCustomerId("");
     setWalkInCustomerName("");
     setWalkInCustomerPhone("");
+    setWalkInCustomerAddress("");
     setPlaceOfSupply(null);
     setReference("");
     setCart([]);
@@ -321,6 +338,7 @@ export function PosPage() {
     customer,
     placeOfSupplyChoice,
     reference,
+    walkInCustomerAddress,
     orderDiscounts,
     draftStorageKey,
     activeDraftIdRef,
@@ -385,6 +403,9 @@ export function PosPage() {
               isWalkInSelected={isWalkInSelected}
               walkInName={walkInCustomerName}
               walkInPhone={walkInCustomerPhone}
+              walkInAddress={walkInCustomerAddress}
+              needsBuyerDetails={needsBuyerDetails}
+              onWalkInAddressChange={setWalkInCustomerAddress}
               walletBalance={walletBalance}
               account={account}
               branchStateCode={chargeTax ? branchStateCode : null}
@@ -397,6 +418,7 @@ export function PosPage() {
                 setCustomerId("");
                 setWalkInCustomerName("");
                 setWalkInCustomerPhone("");
+                setWalkInCustomerAddress("");
               }}
               onPickCustomer={() => setCustomerModalOpen(true)}
               onWalkInNameChange={setWalkInCustomerName}
@@ -484,6 +506,7 @@ export function PosPage() {
             setCustomerId(id);
             setWalkInCustomerName("");
             setWalkInCustomerPhone("");
+            setWalkInCustomerAddress("");
             setCustomerModalOpen(false);
           }}
           onClose={() => setCustomerModalOpen(false)}

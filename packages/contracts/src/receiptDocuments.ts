@@ -27,10 +27,41 @@ export type InvoiceGst = {
   buyer?: { name: string; gstin: string; address: string | null } | null;
   /** The buyer's order or reference number. */
   reference?: string | null;
+  /** An unregistered buyer's address, recorded on a sale of ₹50,000 or more (Rule 46). */
+  recipientAddress?: string | null;
   cgstTotal: number;
   sgstTotal: number;
   igstTotal: number;
 };
+
+/** The minimum on a tax invoice above which an unregistered buyer's name, address and state are recorded (Rule 46). */
+export const UNREGISTERED_DETAILS_FROM = 50000;
+
+/** The name of each branch's stand-in customer for buyers who aren't on file. */
+export const UNREGISTERED_BUYER_NAME = 'Unregistered buyer';
+
+/** What an unnamed unregistered buyer is called on an A4 tax invoice. */
+export const UNREGISTERED_BUYER_LABEL = 'Unregistered (B2C)';
+
+/**
+ * The name to print for a buyer: what was typed, or nothing for the counter's stand-in customer
+ * (stored as "Unregistered buyer", "Walk In Customer" on older bills). Never "Walk-in".
+ */
+export function printedBuyerName(name: string | null | undefined) {
+  const trimmed = (name ?? '').trim();
+  return /^(walk[\s-]*in(\s+customer)?|unregistered\s+buyer)$/i.test(trimmed) ? '' : trimmed;
+}
+
+/**
+ * The customer lines of a printed sale or credit note: the typed name; on a tax invoice to an
+ * unregistered buyer with none, "Buyer: Unregistered (B2C)" on A4 only (the thermal slip prints no line).
+ */
+function customerFields(customer: string, gst: InvoiceGst): ReceiptField[] {
+  const name = printedBuyerName(customer);
+  if (name) return [{ key: 'customer', label: 'Customer', value: name }];
+  if (gst.documentType === 'TAX_INVOICE' && !gst.buyer) return [{ key: 'customer', label: 'Buyer', value: UNREGISTERED_BUYER_LABEL, a4Only: true }];
+  return [];
+}
 
 /** The wording a composition taxpayer must print on every bill of supply. */
 export const COMPOSITION_DECLARATION = 'Composition taxable person, not eligible to collect tax on supplies';
@@ -56,6 +87,13 @@ export function gstMetadata(gst: InvoiceGst): ReceiptField[] {
           { label: 'Buyer', value: gst.buyer.name, fullLine: true },
           { label: 'Buyer GSTIN', value: gst.buyer.gstin },
           ...(gst.buyer.address ? [{ label: 'Address', value: gst.buyer.address.replace(/\s*\n\s*/g, ', '), fullLine: true }] : []),
+        ]
+      : []),
+    // An unregistered buyer's address and state on a sale of ₹50,000 or more (Rule 46).
+    ...(!gst.buyer && gst.recipientAddress
+      ? [
+          { label: 'Address', value: gst.recipientAddress.replace(/\s*\n\s*/g, ', '), fullLine: true },
+          ...(!interState && gst.placeOfSupplyStateCode ? [{ label: 'State', value: gstStateLabel(gst.placeOfSupplyStateCode), fullLine: true }] : []),
         ]
       : []),
     ...(gst.reference ? [{ label: 'Ref', value: gst.reference, fullLine: true }] : []),
@@ -103,6 +141,7 @@ export function invoiceGstOf(invoice: {
       ? { name: invoice.customerName ?? '', gstin: invoice.buyerGstin, address: invoice.buyerAddress ?? null }
       : null,
     reference: invoice.reference ?? null,
+    recipientAddress: invoice.buyerGstin ? null : invoice.buyerAddress ?? null,
     cgstTotal: Number(invoice.cgstTotal ?? 0),
     sgstTotal: Number(invoice.sgstTotal ?? 0),
     igstTotal: Number(invoice.igstTotal ?? 0),
@@ -150,7 +189,7 @@ export function saleReceiptDocument(sale: {
     { label: 'Date', value: formatReceiptDate(sale.createdAt, sale.timeZone) },
     { label: 'Time', value: formatReceiptTime(sale.createdAt, sale.timeZone) },
     { key: 'cashier', label: 'Cashier', value: sale.cashier },
-    { key: 'customer', label: 'Customer', value: sale.customer },
+    ...customerFields(sale.customer, sale.gst),
   ];
   return {
     title: gstDocumentTitle(sale.gst),
@@ -170,7 +209,7 @@ export function saleReceiptDocument(sale: {
     grandTotal: sale.grandTotal,
     payments: [
       ...sale.payments.flatMap((payment) => [
-        { label: `Paid by ${payment.mode}`, amount: payment.amount },
+        { label: payment.mode === 'CREDIT_NOTE' ? 'Paid by credit note' : `Paid by ${payment.mode}`, amount: payment.amount },
         // Cash handed over and the change given back.
         ...(payment.tendered && payment.tendered > payment.amount
           ? [
@@ -211,61 +250,55 @@ export function splitReturn(amount: number, due: number) {
   return { dueAdjusted, refundAmount: round2(amount - dueAdjusted) };
 }
 
-/** A return: what was refunded and how. */
-export function returnReceiptDocument(refund: {
+/**
+ * A credit note (goods returned against a bill), as Rule 53(1A) wants it: the seller's GSTIN,
+ * the note's number and date, the original invoice's number and date, the buyer's name, GSTIN and
+ * address when registered, and the value, rate and tax of each line. How the value was settled
+ * (off dues, refunded, kept as an advance) is the shop's business, not the note's: it is not printed.
+ */
+export function returnReceiptDocument(note: {
   branding: ReceiptBranding;
   returnNo: string;
   invoiceNo: string;
+  /** When the original invoice was made. */
+  invoiceDate: string;
   createdAt: string;
   customer: string;
-  refundMode: 'CASH' | 'WALLET';
+  /** The original invoice's GST facts, with this note's tax amounts. */
+  gst: InvoiceGst;
   items: ReceiptDocumentItem[];
   totalAmount: number;
   roundOff?: number;
-  /** Of totalAmount, what came off the amount still owed (the rest was refunded). */
-  dueAdjusted?: number;
-  tax: { cgst: number; sgst: number; igst: number };
+  reason?: string | null;
   /** For the date and time; default: this device's. */
   timeZone?: string;
 }): ReceiptDocument {
-  const dueAdjusted = refund.dueAdjusted ?? 0;
-  const refunded = round2(refund.totalAmount - dueAdjusted);
-  const taxTotals = [
-    ...(refund.tax.igst > 0 ? [{ label: 'incl. IGST', amount: refund.tax.igst }] : []),
-    ...(refund.tax.cgst > 0 || refund.tax.sgst > 0
-      ? [
-          { label: 'incl. CGST', amount: refund.tax.cgst },
-          { label: 'incl. SGST', amount: refund.tax.sgst },
-        ]
-      : []),
-  ];
   return {
-    title: refunded > 0 ? 'REFUND' : 'RETURN',
-    storeName: refund.branding.storeName,
-    headerLines: refund.branding.headerLines,
-    footerLines: refund.branding.footerLines,
-    legalFields: [],
+    title: 'CREDIT NOTE',
+    storeName: note.branding.storeName,
+    headerLines: note.branding.headerLines,
+    footerLines: note.branding.footerLines,
+    legalFields: gstMetadata(note.gst),
     fields: [
-      { label: 'Return', value: refund.returnNo },
-      { label: 'Invoice', value: refund.invoiceNo },
-      { label: 'Date', value: formatReceiptDate(refund.createdAt, refund.timeZone) },
-      { label: 'Time', value: formatReceiptTime(refund.createdAt, refund.timeZone) },
-      { key: 'customer', label: 'Customer', value: refund.customer },
+      { label: 'Credit note', value: note.returnNo },
+      { label: 'Date', value: formatReceiptDate(note.createdAt, note.timeZone) },
+      { label: 'Time', value: formatReceiptTime(note.createdAt, note.timeZone) },
+      { label: 'Against invoice', value: note.invoiceNo },
+      { label: 'Invoice date', value: formatReceiptDate(note.invoiceDate, note.timeZone) },
+      ...customerFields(note.customer, note.gst),
+      ...(note.reason ? [{ label: 'Reason', value: note.reason, fullLine: true }] : []),
     ],
     barcodeValue: null,
-    items: refund.items,
-    itemsTotal: refund.roundOff ? round2(refund.totalAmount - refund.roundOff) : null,
+    items: note.items,
+    itemsTotal: note.roundOff ? round2(note.totalAmount - note.roundOff) : null,
     orderDiscount: 0,
-    roundOff: refund.roundOff ?? 0,
-    taxTotals,
-    grandTotalLabel: dueAdjusted > 0 ? 'RETURNED' : 'REFUND',
-    grandTotal: refund.totalAmount,
-    payments: [
-      ...(dueAdjusted > 0 ? [{ label: 'Taken off amount due', amount: dueAdjusted }] : []),
-      ...(refunded > 0 ? [{ label: refund.refundMode === 'WALLET' ? 'Credited to Wallet' : 'Refunded by Cash', amount: refunded }] : []),
-    ],
+    roundOff: note.roundOff ?? 0,
+    taxTotals: gstTaxAmounts(note.gst),
+    grandTotalLabel: 'TOTAL',
+    grandTotal: note.totalAmount,
+    payments: [],
     due: null,
-    legalFooter: [],
+    legalFooter: gstFooterLines(note.gst),
   };
 }
 

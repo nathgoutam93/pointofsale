@@ -188,8 +188,14 @@ const returnSchema = z.object({
    * on the bill, and only the rest is handed back (refundMode).
    */
   dueAdjusted: moneySchema.default(0),
+  /** Taken off the customer's other unpaid bills (and opening balance), oldest first. */
+  otherBillsAdjusted: moneySchema.default(0),
   refundAmount: moneySchema.default(0),
   refundMode: returnRefundModeSchema,
+  /** UPI or bank reference of what was handed back. */
+  refundReference: z.string().nullable().optional(),
+  /** REPLACEMENT: how much of refundAmount later bills have used. */
+  replacementUsed: moneySchema.default(0),
   /** Why the goods came back; who made the return. Null on older returns. */
   reason: z.string().nullable().optional(),
   createdByName: z.string().nullable().optional(),
@@ -204,13 +210,24 @@ const returnListItemSchema = returnSchema.extend({
 
 const returnDetailSchema = returnSchema.extend({
   saleInvoiceNo: z.string(),
+  /** The original invoice's date, and its GST facts as recorded then (for the printed credit note). */
+  saleInvoiceDate: z.string().datetime(),
+  documentType: z.enum(['TAX_INVOICE', 'BILL_OF_SUPPLY', 'INVOICE']).optional(),
+  sellerGstin: z.string().nullable().optional(),
+  sellerStateCode: z.string().nullable().optional(),
+  placeOfSupplyStateCode: z.string().nullable().optional(),
+  buyerGstin: z.string().nullable().optional(),
+  buyerAddress: z.string().nullable().optional(),
   customerName: z.string(),
+  /** What the note took off the customer's other unpaid bills (invoiceNo "Opening balance" for that). */
+  otherBills: z.array(z.object({ invoiceNo: z.string(), amount: moneySchema })).default([]),
   lines: z.array(
     z.object({
       id: z.string().uuid(),
       saleLineId: z.string().uuid(),
       itemId: z.string().uuid(),
       itemName: z.string(),
+      hsnCode: z.string().nullable().optional(),
       qty: z.number().positive(),
       amount: moneySchema,
       ...returnLineGstShape
@@ -223,6 +240,8 @@ const saleCreateBodySchema = z.object({
   customerId: z.string().uuid(),
   walkInCustomerName: z.string().trim().optional().nullable(),
   walkInCustomerPhone: z.string().trim().optional().nullable(),
+  /** An unregistered buyer's address: needed on a tax invoice of ₹50,000 or more (Rule 46). */
+  walkInCustomerAddress: z.string().trim().max(300).optional().nullable(),
   lines: z.array(saleLineInput).min(1),
   discounts: z.array(discountInputSchema).default([]),
   /** Where the goods go, when shipped to another state. Defaults to the branch's state (sold over the counter). */
@@ -242,6 +261,10 @@ const paymentInputSchema = z
   .refine((payment) => payment.tendered === undefined || (payment.mode === 'CASH' && payment.tendered >= payment.amount), {
     message: 'Cash tendered is for cash payments, and at least the amount paid',
     path: ['tendered']
+  })
+  .refine((payment) => payment.mode !== 'CREDIT_NOTE' || !!payment.reference?.trim(), {
+    message: 'Give the credit note number',
+    path: ['reference']
   });
 
 export const salesRoutes = c.router({
@@ -321,6 +344,7 @@ export const salesRoutes = c.router({
         .min(1)
         .superRefine(uniqueBy((line) => line.saleLineId, 'Sale line is listed more than once')),
       refundMode: returnRefundModeSchema,
+      refundReference: z.preprocess((value) => (typeof value === 'string' && !value.trim() ? undefined : value), z.string().trim().max(100).optional()),
       /** Why the goods came back (damaged, wrong size...). */
       reason: z.string().trim().min(3, 'Say why the goods came back').max(200)
     }),

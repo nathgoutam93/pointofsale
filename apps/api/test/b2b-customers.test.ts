@@ -29,7 +29,7 @@ beforeAll(async () => {
   await t.ok('PATCH', `/branches/${ctx.branch.id}`, admin, { gstin: SELLER });
   const phone = await t.ok('POST', '/items', ctx.token, { code: `P${randomUUID().slice(0, 8)}`, name: 'Phone', uom: 'NOS', sellPrice: 1000, taxRate: 18, hsnCode: '8517' });
   phoneId = phone.id;
-  await t.ok('POST', '/stock/opening', ctx.token, { branchId: ctx.branch.id, itemId: phoneId, qty: 100 });
+  await t.ok('POST', '/stock/opening', ctx.token, { branchId: ctx.branch.id, itemId: phoneId, qty: 300 });
 });
 afterAll(async () => {
   delete process.env.MAIL_TRANSPORT;
@@ -120,6 +120,51 @@ describe('registered buyers', () => {
     expect(sale.status).toBe(400);
     expect(JSON.stringify(sale.body)).toMatch(/own GSTIN/);
     await t.db.customer.update({ where: { id: other.id }, data: { gstin: null } });
+  });
+
+  it('refuse a credit note after 30 November following the invoice year (Section 34(2))', async () => {
+    const customer = (await t.ok('GET', `/customers?branchId=${ctx.branch.id}`, ctx.token)).find((c: { name: string }) => c.name === 'Rao Traders');
+    const sell = async () =>
+      (await t.ok('POST', '/sales/checkout', ctx.token, checkoutBody(ctx.branch.id, customer.id, [line(phoneId, { rate: 1000, taxRate: 18 })], [{ mode: 'CASH', amount: 1180 }]))).invoice;
+
+    // Billed in March 2025 (financial year 2024-25): the limit was 30 November 2025.
+    const old = await sell();
+    await t.db.saleInvoice.update({ where: { id: old.id }, data: { createdAt: new Date('2025-03-15T06:00:00Z') } });
+    const late = await t.call('POST', `/sales/${old.id}/return`, ctx.token, { refundMode: 'CASH', reason: 'Late return', lines: [{ saleLineId: old.lines[0].id, qty: 1 }] });
+    expect(late.status).toBe(400);
+    expect(late.body.message).toMatch(/until 2025-11-30 \(Section 34\(2\)\)/);
+
+    // The same bill to the walk-in counter (no GSTIN): no such limit on what the shop takes back.
+    await t.db.saleInvoice.update({ where: { id: old.id }, data: { buyerGstin: null } });
+    expect((await t.call('POST', `/sales/${old.id}/return`, ctx.token, { refundMode: 'CASH', reason: 'Late return', lines: [{ saleLineId: old.lines[0].id, qty: 1 }] })).status).toBe(201);
+
+    // A bill from this financial year is fine.
+    const recent = await sell();
+    expect((await t.call('POST', `/sales/${recent.id}/return`, ctx.token, { refundMode: 'CASH', reason: 'Recent return', lines: [{ saleLineId: recent.lines[0].id, qty: 1 }] })).status).toBe(201);
+  });
+
+  it("record an unregistered buyer's name and address on a tax invoice of ₹50,000 or more (Rule 46)", async () => {
+    const big = (customerId: string, extra: Record<string, unknown> = {}) =>
+      t.call('POST', '/sales/checkout', ctx.token, checkoutBody(ctx.branch.id, customerId, [line(phoneId, { qty: 50, rate: 1000, taxRate: 18 })], [{ mode: 'CASH', amount: 59000 }], extra));
+
+    const bare = await big(ctx.walkIn.id);
+    expect(bare.status).toBe(400);
+    expect(bare.body.message).toMatch(/unregistered buyer needs their name and address/);
+    expect((await big(ctx.walkIn.id, { walkInCustomerName: 'Ramesh' })).body.message).toMatch(/needs their address$/);
+
+    const ok = await big(ctx.walkIn.id, { walkInCustomerName: 'Ramesh', walkInCustomerAddress: '4 Park St, Bengaluru' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.invoice).toMatchObject({ customerName: 'Ramesh', buyerGstin: null, buyerAddress: '4 Park St, Bengaluru' });
+
+    // A customer on file without a GSTIN: their saved address, or they are refused.
+    const noAddress = await t.ok('POST', '/customers', ctx.token, { branchId: ctx.branch.id, name: 'Big Buyer' });
+    expect((await big(noAddress.id)).body.message).toMatch(/add it to Big Buyer in Customers/);
+    await t.ok('PATCH', `/customers/${noAddress.id}`, ctx.token, { address: '9 Hill Rd' });
+    expect((await big(noAddress.id)).body.invoice).toMatchObject({ buyerAddress: '9 Hill Rd' });
+
+    // Below ₹50,000 nothing is asked, and no address is recorded.
+    const small = await t.ok('POST', '/sales/checkout', ctx.token, checkoutBody(ctx.branch.id, ctx.walkIn.id, [line(phoneId, { rate: 1000, taxRate: 18 })], [{ mode: 'CASH', amount: 1180 }], { walkInCustomerAddress: 'x' }));
+    expect(small.invoice).toMatchObject({ buyerAddress: null });
   });
 
   it('a walk-in sale carries no buyer details', async () => {

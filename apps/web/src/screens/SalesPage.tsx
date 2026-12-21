@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoiceDue } from "@pos/contracts";
+import { invoiceDue, UNREGISTERED_BUYER_NAME } from "@pos/contracts";
 import { api, authHeaders } from "../lib/api";
 import { useReceiptPrinting } from "../lib/printing";
 import { ReceiptView } from "../components/ReceiptView";
@@ -139,7 +139,7 @@ export function SalesPage() {
     settledSummary?.createdBy ?? currentInvoice?.createdBy ?? "";
   const currentSaleCreatorName =
     settledSummary?.createdByName ?? currentInvoice?.createdByName ?? "";
-  const currentCustomerName = currentInvoice?.customerName ?? "Walk-in";
+  const currentCustomerName = currentInvoice?.customerName ?? UNREGISTERED_BUYER_NAME;
   const selectedCustomer = useMemo(() => {
     if (!currentInvoice) return null;
     return (

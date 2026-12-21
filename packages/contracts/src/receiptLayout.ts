@@ -18,6 +18,8 @@ export type ReceiptField = {
   value: string;
   /** Print as "label: value" on its own wrapped line, so a long value isn't cut short. */
   fullLine?: boolean;
+  /** Printed on an A4 page only, not on a receipt slip. */
+  a4Only?: boolean;
 };
 
 export type ReceiptDocumentItem = {
@@ -171,7 +173,7 @@ export function renderReceipt(doc: ReceiptDocument, template: ReceiptTemplate, c
   push(separator);
 
   const fields = [...doc.fields, ...doc.legalFields].filter(
-    (field) => field.value.trim() && !(field.key && !show[field.key])
+    (field) => field.value.trim() && !field.a4Only && !(field.key && !show[field.key])
   );
   if (fields.length > 0) {
     const labelWidth = Math.min(

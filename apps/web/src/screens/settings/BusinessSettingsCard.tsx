@@ -151,7 +151,7 @@ export function BusinessSettingsCard({
             ) : null}
           </div>
           <div>
-            <label className="text-sm text-slate-600">Return window for cashiers (days)</label>
+            <label className="text-sm text-slate-600">Credit note window for cashiers (days)</label>
             <input
               className="field mt-1"
               inputMode="numeric"

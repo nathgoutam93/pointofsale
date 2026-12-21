@@ -303,7 +303,15 @@ export class ReceivablesService {
         reference: true,
         receipts: { select: { receiptNo: true, amount: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
         receiptAllocations: { where: { receipt: { cancelledAt: null } }, select: { amount: true } },
-        returns: { select: { returnNo: true, dueAdjusted: true, createdAt: true } }
+        returns: {
+          select: {
+            returnNo: true,
+            dueAdjusted: true,
+            otherBillsAdjusted: true,
+            createdAt: true,
+            allocations: { select: { invoice: { select: { invoiceNo: true } } } }
+          }
+        }
       },
       orderBy: { createdAt: 'asc' }
     });
@@ -335,8 +343,11 @@ export class ReceivablesService {
         });
       }
       for (const ret of bill.returns) {
-        const adjusted = toNumber(ret.dueAdjusted);
-        if (adjusted > 0) all.push({ date: ret.createdAt, kind: 'RETURN', reference: ret.returnNo, detail: `Goods returned on ${bill.invoiceNo}`, debit: 0, credit: adjusted });
+        // What the credit note took off this bill and the customer's other unpaid bills.
+        const other = toNumber(ret.otherBillsAdjusted);
+        const adjusted = round2(toNumber(ret.dueAdjusted) + other);
+        const onOthers = other > 0 ? ` (${inr(other)} off ${ret.allocations.map((a) => a.invoice?.invoiceNo ?? 'opening balance').join(', ')})` : '';
+        if (adjusted > 0) all.push({ date: ret.createdAt, kind: 'RETURN', reference: ret.returnNo, detail: `Credit note on ${bill.invoiceNo}${onOthers}`, debit: 0, credit: adjusted });
       }
     }
     // Customer receipts (khata payments): what they paid on bills, and any advance kept.
@@ -408,7 +419,7 @@ export class ReceivablesService {
       new Intl.DateTimeFormat('en-IN', { timeZone: statement.timezone, day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(iso));
     const calendarDay = (date: string) => day(`${date}T12:00:00.000Z`);
     const money = (amount: number) => (amount ? amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
-    const kindLabel = { OPENING: 'Dues before billing here', BILL: 'Bill', PAYMENT: 'Payment', RETURN: 'Return' };
+    const kindLabel = { OPENING: 'Dues before billing here', BILL: 'Bill', PAYMENT: 'Payment', RETURN: 'Credit note' };
     const rows = [
       { date: calendarDay(statement.from), what: 'Opening balance', reference: '', debit: '', credit: '', balance: money(statement.openingBalance) || '0.00' },
       ...statement.entries.map((entry) => ({

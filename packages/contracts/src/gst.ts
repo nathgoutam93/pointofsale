@@ -273,6 +273,16 @@ export function financialYearStart(year: number, month: number) {
   return month >= 4 ? year : year - 1;
 }
 
+/**
+ * The last day (YYYY-MM-DD) a credit note may cut the GST on an invoice made on `invoiceDay`
+ * (YYYY-MM-DD, the business's calendar): 30 November after the end of that financial year
+ * (Section 34(2); the annual return can close it sooner, which is not tracked here).
+ */
+export function creditNoteGstDeadline(invoiceDay: string) {
+  const [year, month] = invoiceDay.split('-').map(Number);
+  return `${financialYearStart(year, month) + 1}-11-30`;
+}
+
 /** 2026 → "2627" (the 2026-27 financial year), as GST returns name it. */
 export function financialYearCode(startYear: number) {
   const two = (value: number) => String(((value % 100) + 100) % 100).padStart(2, '0');

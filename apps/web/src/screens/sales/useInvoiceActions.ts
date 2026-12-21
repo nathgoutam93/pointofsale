@@ -57,7 +57,7 @@ export function useInvoiceActions({
   const settleInvoice = useMutation({
     mutationFn: async (payload: {
       invoiceId: string;
-      payments: Array<{ mode: PaymentMode; amount: number }>;
+      payments: Array<{ mode: PaymentMode; amount: number; reference?: string }>;
     }) => {
       const userId = getSession()?.userId;
       if (!userId) throw new Error("Sign in before taking payment.");

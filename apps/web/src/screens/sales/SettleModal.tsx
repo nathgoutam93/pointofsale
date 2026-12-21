@@ -20,7 +20,7 @@ export function SettleModal({
   currentInvoice: CurrentInvoice | null;
   settleInvoice: {
     isPending: boolean;
-    mutate: (payload: { invoiceId: string; payments: Array<{ mode: PaymentMode; amount: number }> }) => void;
+    mutate: (payload: { invoiceId: string; payments: Array<{ mode: PaymentMode; amount: number; reference?: string }> }) => void;
   };
 }) {
   const {
@@ -66,6 +66,15 @@ export function SettleModal({
                         : `Wallet Balance: ${inr(walletBalance)}`}
                 </p>
               ) : null}
+              {paymentMethod === "CREDIT_NOTE" ? (
+                <input
+                  className="field mx-auto mt-3 max-w-xs text-center"
+                  placeholder="Credit note number"
+                  aria-label="Credit note number"
+                  value={payment.creditNoteNo}
+                  onChange={(e) => payment.setCreditNoteNo(e.target.value)}
+                />
+              ) : null}
             </div>
 
             <div className="mt-8 space-y-2">
@@ -83,7 +92,9 @@ export function SettleModal({
                   <p className="text-sm font-semibold text-slate-800">
                     {line.mode === "WALLET"
                       ? "Customer Account"
-                      : line.mode}
+                      : line.mode === "CREDIT_NOTE"
+                        ? `Credit note ${line.reference ?? ""}`
+                        : line.mode}
                   </p>
                   <div className="flex items-center gap-3">
                     <p className="text-base font-semibold text-slate-900 tabular-nums">

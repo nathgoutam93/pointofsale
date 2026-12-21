@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { invoiceDue, returnLineAmounts, returnRoundOff, round2, sanitizeReceiptCss, splitReturn } from "@pos/contracts";
+import { invoiceDue, invoiceGstOf, returnLineAmounts, returnRoundOff, round2, sanitizeReceiptCss, splitReturn } from "@pos/contracts";
 import { api, apiErrorMessage, authHeaders, uploadSrc } from "../lib/api";
 import { usePrintTemplate, useReceiptPrinting } from "../lib/printing";
 import { branchReceiptTemplate, rateFromAmounts, receiptStyleFor, renderReceipt, returnReceiptDocument } from "../lib/receipt";
 import { ReceiptPrintStyles } from "./pos/ReceiptPrintStyles";
 import { can } from "../lib/session";
+import { useFallbackStatus } from "../lib/fallback";
 import { requireOperationalSession } from "./route-helpers";
 import { NewReturnForm } from "./returns/NewReturnForm";
 import { ReturnDetails } from "./returns/ReturnDetails";
@@ -24,6 +25,9 @@ export function ReturnsPage() {
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [refundMode, setRefundMode] = useState<ReturnRefundMode>("CASH");
+  const [refundReference, setRefundReference] = useState("");
+  // On a fallback counter the server is down: other bills can't be reached, and only cash is handed back.
+  const onFallback = !!useFallbackStatus()?.active;
   const [reason, setReason] = useState("");
   // Cashiers need an admin's permission to take goods back.
   const mayReturn = can(session, "MAKE_RETURNS");
@@ -150,6 +154,21 @@ export function ReturnsPage() {
     : undefined;
   const walletAllowed = !!selectedCustomer && !selectedCustomer.isWalkIn;
 
+  // What the customer owes elsewhere (other bills, opening balance): a credit note comes off that next.
+  const selectedAccount = useQuery({
+    queryKey: ["customer-account", selectedInvoice?.customerId, session.branchId],
+    enabled: createMode && walletAllowed && !onFallback,
+    queryFn: async () => {
+      const res = await api.customers.account({
+        params: { id: selectedInvoice!.customerId },
+        query: { branchId: session.branchId },
+        extraHeaders: authHeaders(),
+      });
+      if (res.status !== 200) throw new Error("Failed to load what the customer owes");
+      return res.body;
+    },
+  });
+
   const receiptHeaderLines = useMemo(() => {
     const raw = branchSettings.data?.receiptHeader ?? "";
     return raw
@@ -185,9 +204,11 @@ export function ReturnsPage() {
   // On this computer's paper, when its printer takes other paper than the branch's.
   const receiptTemplate = usePrintTemplate(branchTemplate);
 
+  // Named customers keep it as an advance unless told otherwise; walk-ins get it back or take goods.
   useEffect(() => {
-    if (refundMode === "WALLET" && !walletAllowed) setRefundMode("CASH");
-  }, [refundMode, walletAllowed]);
+    setRefundMode(onFallback ? "CASH" : walletAllowed ? "WALLET" : "CASH");
+    setRefundReference("");
+  }, [selectedInvoice?.customerId, walletAllowed, onFallback]);
 
   const returnLines = useMemo(() => {
     return (selectedInvoiceDetails.data?.lines ?? []).map((line) => {
@@ -254,6 +275,10 @@ export function ReturnsPage() {
   // A bill not yet paid in full: the return comes off what is still owed first.
   const selectedDue = selectedInvoice ? invoiceDue(selectedInvoice) : 0;
   const returnSplit = splitReturn(totalReturnAmount, selectedDue);
+  // The same order the server uses: this bill's dues, then the customer's other dues, then the rest.
+  const owedElsewhere = walletAllowed && !onFallback ? Math.max(0, round2((selectedAccount.data?.outstanding ?? 0) - selectedDue)) : 0;
+  const otherBillsAdjusted = round2(Math.min(returnSplit.refundAmount, owedElsewhere));
+  const handBack = round2(returnSplit.refundAmount - otherBillsAdjusted);
 
   const printableReturn = useMemo(() => {
     if (!returnDetail.data) return null;
@@ -266,7 +291,7 @@ export function ReturnsPage() {
       const taxAmount = Number(line.taxAmount);
       return {
         name: line.itemName,
-        hsn: null,
+        hsn: line.hsnCode ?? null,
         qty,
         qtyLabel: formatReceiptQty(qty),
         rate: qty > 0 ? round2(taxable / qty) : 0,
@@ -283,15 +308,16 @@ export function ReturnsPage() {
       branding: { storeName: storeDisplayName, headerLines: receiptHeaderLines, footerLines: receiptFooterLines },
       returnNo: detail.returnNo,
       invoiceNo: detail.saleInvoiceNo,
+      invoiceDate: detail.saleInvoiceDate,
       createdAt: detail.createdAt ?? new Date().toISOString(),
       customer: detail.customerName,
-      refundMode: detail.refundMode,
+      // The original invoice's GST facts, with this note's own tax.
+      gst: invoiceGstOf({ ...detail, cgstTotal: detail.cgstTotal, sgstTotal: detail.sgstTotal, igstTotal: detail.igstTotal }),
       items,
       totalAmount: Number(detail.totalAmount),
       roundOff: Number(detail.roundOff ?? 0),
-      dueAdjusted: Number(detail.dueAdjusted ?? 0),
+      reason: detail.reason,
       timeZone: businessSettings.data?.timezone,
-      tax: { cgst: Number(detail.cgstTotal), sgst: Number(detail.sgstTotal), igst: Number(detail.igstTotal) },
     });
     return renderReceipt(doc, receiptTemplate);
   }, [
@@ -326,7 +352,7 @@ export function ReturnsPage() {
 
       const res = await api.sales.returns({
         params: { id: selectedInvoiceId },
-        body: { lines, refundMode, reason: reason.trim() },
+        body: { lines, refundMode, refundReference: refundReference.trim() || undefined, reason: reason.trim() },
         extraHeaders: authHeaders(),
       });
 
@@ -338,14 +364,16 @@ export function ReturnsPage() {
     },
     onSuccess: (result) => {
       if (result.refundMode === "CASH" && Number(result.refundAmount) > 0) void receiptPrinting.openDrawer();
-      setMessage(`Return created: ${result.returnNo}`);
+      setMessage(`Credit note ${result.returnNo} made`);
       setCreateMode(false);
       setSelectedReturnId(result.id);
       setSelectedInvoiceId("");
       setInvoiceSearch("");
       setLineQtyMap({});
       setReason("");
+      setRefundReference("");
       queryClient.invalidateQueries({ queryKey: ["returns-list", session.branchId] });
+      queryClient.invalidateQueries({ queryKey: ["customer-account"] });
       queryClient.invalidateQueries({ queryKey: ["return-detail", result.id] });
       queryClient.invalidateQueries({ queryKey: ["sales-module", session.branchId] });
       queryClient.invalidateQueries({ queryKey: ["sales-by-id", selectedInvoiceId] });
@@ -403,10 +431,16 @@ export function ReturnsPage() {
             customerById={customerById}
             refundMode={refundMode}
             setRefundMode={setRefundMode}
-          totalReturnAmount={totalReturnAmount}
-          roundOff={returnRounding}
+            totalReturnAmount={totalReturnAmount}
+            roundOff={returnRounding}
             returnSplit={returnSplit}
             walletAllowed={walletAllowed}
+            onFallback={onFallback}
+            refundReference={refundReference}
+            setRefundReference={setRefundReference}
+            owedElsewhere={owedElsewhere}
+            otherBillsAdjusted={otherBillsAdjusted}
+            handBack={handBack}
             selectedInvoice={selectedInvoice}
             selectedCustomer={selectedCustomer}
             selectedDue={selectedDue}

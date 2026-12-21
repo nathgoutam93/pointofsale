@@ -9,7 +9,7 @@ const ACTIONS: Record<string, string> = {
   ITEM_PRICE_CHANGED: "Price or tax changed",
   ITEM_REMOVED: "Item removed",
   SALE_CANCELLED: "Bill cancelled",
-  RETURN_MADE: "Return",
+  RETURN_MADE: "Credit note",
   WALLET_ADJUSTED: "Wallet corrected",
   STOCK_ADJUSTED: "Stock adjusted",
   OFFLINE_BATCH_SHORT: "Offline sale past batch stock",

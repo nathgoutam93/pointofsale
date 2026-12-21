@@ -74,7 +74,7 @@ export function DetailReport({ branchId, timeZone }: { branchId: string | null; 
       money: [2, 3, 4, 5],
     },
     cashiers: {
-      header: ["Cashier", "Bills", "Sales (with tax)", "Returns given"],
+      header: ["Cashier", "Bills", "Sales (with tax)", "Credit notes given"],
       rows: (data?.cashiers ?? []).map((row) => [row.name, row.invoices, row.sales, row.returns]),
       money: [2, 3],
     },

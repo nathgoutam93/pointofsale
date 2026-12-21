@@ -44,6 +44,7 @@ export const MIGRATION_TABLES = [
   'CustomerOpeningBalance',
   'CustomerReceipt',
   'CustomerReceiptAllocation',
+  'CreditNoteAllocation',
   'Supplier',
   'SupplierPayment',
   'Purchase',

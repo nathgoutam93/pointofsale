@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DocumentKind, InvoiceStatus, PaymentMode, Prisma, StockTxnType, UserRole } from '@prisma/client';
-import { chargesGst, documentTypeFor } from '@pos/contracts';
+import { chargesGst, documentTypeFor, printedBuyerName, UNREGISTERED_DETAILS_FROM } from '@pos/contracts';
 import { PrismaService } from '../prisma.service';
 import { isFallback } from '../common/mode';
 import type { PaymentInput, SessionUser, CreateSaleInput } from '../common/types';
@@ -171,6 +171,23 @@ export class SalesService {
       );
     }
 
+    // Rule 46: a tax invoice of ₹50,000 or more to an unregistered buyer records their name,
+    // address and state (the state is the place of supply, always set on a tax invoice).
+    const buyerGstin = customer.isWalkIn ? null : customer.gstin;
+    const unregisteredAddress = buyerGstin ? null : (customer.isWalkIn ? input.walkInCustomerAddress?.trim() : customer.address?.trim()) || null;
+    if (chargeTax && !buyerGstin && grandTotal >= UNREGISTERED_DETAILS_FROM) {
+      const missing = [
+        printedBuyerName(invoiceCustomerName) ? null : 'name',
+        unregisteredAddress ? null : 'address'
+      ].filter(Boolean);
+      if (missing.length > 0) {
+        throw new BadRequestException(
+          `A tax invoice of ₹${UNREGISTERED_DETAILS_FROM.toLocaleString('en-IN')} or more to an unregistered buyer needs their ${missing.join(' and ')}` +
+            (customer.isWalkIn ? '' : `: add it to ${customer.name} in Customers`)
+        );
+      }
+    }
+
     const invoice = await tx.saleInvoice.create({
       data: {
         branchId: input.branchId,
@@ -182,8 +199,9 @@ export class SalesService {
         customerName: invoiceCustomerName,
         customerPhone: invoiceCustomerPhone,
         // A registered buyer's details as they are now; later edits to the customer don't change the bill.
-        buyerGstin: customer.isWalkIn ? null : customer.gstin,
-        buyerAddress: customer.isWalkIn || !customer.gstin ? null : customer.address,
+        buyerGstin,
+        // A registered buyer's address; an unregistered one's on a sale of ₹50,000 or more (Rule 46).
+        buyerAddress: buyerGstin ? customer.address : chargeTax && grandTotal >= UNREGISTERED_DETAILS_FROM ? unregisteredAddress : null,
         reference: input.reference?.trim() || null,
         // Whatever is left unpaid falls due after the customer's payment terms.
         dueDate: customer.isWalkIn ? null : this.receivables.dueDateFor(new Date(), customer.paymentTermsDays, businessSettings.timezone),

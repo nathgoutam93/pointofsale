@@ -83,7 +83,7 @@ export class RegistersService {
       round2(
         toNumber(takenByMode.find((row) => row.mode === mode)?._sum.amount) +
           (mode === PaymentMode.CASH ? 0 : topups(mode)) +
-          (mode === PaymentMode.WALLET ? 0 : received(mode))
+          (mode === PaymentMode.CASH || mode === PaymentMode.CARD || mode === PaymentMode.UPI ? received(mode) : 0)
       );
     const cashSales = round2(taken(PaymentMode.CASH) + toNumber(baseline?.cashSales));
     const cashTopups = round2(topups(PaymentMode.CASH) + toNumber(baseline?.cashTopups));

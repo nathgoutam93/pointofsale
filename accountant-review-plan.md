@@ -304,3 +304,22 @@ entries. No deletion job. No manual clearing.
   statement ("Dues before billing here") and the fallback copy's balances; receipts pay it first
   or when picked, and cancelling reverses it. Opening balance card on Customers for admins.
   Item 2 is left with: using an advance automatically on the next credit bill; a printable receipt.
+- 2026-12-21: item 3, credit notes:
+  - Settlement: after the bill's own dues, a credit note pays the customer's opening balance and
+    other unpaid bills oldest first (`CreditNoteAllocation`, `otherBillsAdjusted`). The rest is
+    refunded by cash, UPI or bank transfer (with a reference), kept as an advance, or kept for
+    replacement. `RefundMode` enum; the old column was converted in place.
+  - Replacement: the new bill is paid with the payment mode `CREDIT_NOTE` and the note's number
+    (same branch, same customer, never more than is left). Offered at the POS and when settling a
+    bill; not on a fallback counter.
+  - Printed credit note per Rule 53(1A), with no refund lines; the sales register CSV says how each
+    note was settled.
+  - Renamed to Credit Notes on screen, in the tour, reports, activity, statement and permissions.
+  - Section 34(2): refused (for everyone) on a registered buyer's tax invoice after 30 November
+    following its financial year. Decided: refuse rather than warn, since the tax can't be cut then.
+  - Unregistered buyer: stand-in customer renamed "Unregistered buyer" (migration); prints a typed
+    name only, "Buyer: Unregistered (B2C)" on A4 tax invoices, nothing on slips. Rule 46: a tax
+    invoice of ₹50,000 or more to a buyer without a GSTIN needs a name and address (walk-in
+    address field at the POS), stored on the bill and printed with the state.
+  - Tests: `credit-notes.test.ts`, additions to `b2b-customers.test.ts`, receipt builder tests,
+    e2e `credit-notes.spec.ts`.

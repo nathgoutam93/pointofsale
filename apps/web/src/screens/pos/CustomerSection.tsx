@@ -11,6 +11,9 @@ export function CustomerSection({
   isWalkInSelected,
   walkInName,
   walkInPhone,
+  walkInAddress,
+  needsBuyerDetails,
+  onWalkInAddressChange,
   walletBalance,
   account,
   branchStateCode,
@@ -26,10 +29,14 @@ export function CustomerSection({
   onPayment,
   onBack,
 }: {
-  selectedCustomer: { name: string | null; phone: string | null; gstin?: string | null } | undefined;
+  selectedCustomer: { name: string | null; phone: string | null; gstin?: string | null; address?: string | null } | undefined;
   isWalkInSelected: boolean;
   walkInName: string;
   walkInPhone: string;
+  walkInAddress: string;
+  /** A tax invoice of ₹50,000 or more to an unregistered buyer: their name and address are needed (Rule 46). */
+  needsBuyerDetails: boolean;
+  onWalkInAddressChange: (value: string) => void;
   walletBalance: number;
   /** What a registered customer owes already; null for walk-in or while loading. */
   account: CustomerAccount | null;
@@ -60,9 +67,9 @@ export function CustomerSection({
           <button
             className="rounded px-1 text-xs font-semibold text-brand-600 hover:bg-brand-50 hover:text-brand-700"
             onClick={onWalkIn}
-            title="Reset to walk in customer"
+            title="Bill a buyer who isn't on file"
           >
-            Use walk-in
+            No customer on file
           </button>
         </div>
         <button
@@ -80,7 +87,7 @@ export function CustomerSection({
           <div className="mt-2 grid grid-cols-2 gap-2">
             <input
               className="field"
-              placeholder="Name (optional)"
+              placeholder={needsBuyerDetails ? "Name (required)" : "Name (optional)"}
               value={walkInName}
               onChange={(event) => onWalkInNameChange(event.target.value)}
             />
@@ -90,9 +97,28 @@ export function CustomerSection({
               value={walkInPhone}
               onChange={(event) => onWalkInPhoneChange(event.target.value)}
             />
+            {needsBuyerDetails ? (
+              <>
+                <input
+                  className="field col-span-2"
+                  placeholder="Address (required)"
+                  aria-label="Buyer's address"
+                  value={walkInAddress}
+                  onChange={(event) => onWalkInAddressChange(event.target.value)}
+                />
+                <p className="col-span-2 text-xs text-amber-700">
+                  A tax invoice of ₹50,000 or more to an unregistered buyer carries their name, address and state.
+                </p>
+              </>
+            ) : null}
           </div>
         ) : (
           <div className="mt-1 space-y-0.5 text-xs text-slate-500">
+            {needsBuyerDetails && !selectedCustomer?.address?.trim() ? (
+              <p className="text-amber-700">
+                A tax invoice of ₹50,000 or more needs this unregistered buyer's address: add it in Customers.
+              </p>
+            ) : null}
             <p>
               Wallet balance: <span className="font-semibold text-slate-700 tabular-nums">{inr(walletBalance)}</span>
             </p>

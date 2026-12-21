@@ -462,10 +462,24 @@ Who may do what, where (`apps/api/src/common/access.service.ts`):
 - **Transfers:** anyone with access to the receiving branch receives a transfer; sending and
   calling one back need "Send transfers".
 
-Returns on a bill not yet paid in full (a credit or part-paid sale) first lower what the customer
-still owes; only the rest is refunded. A credit sale returned in full owes nothing and gets
-nothing back. The register expects only the cash actually handed back, and the return receipt
-shows both parts.
+Credit notes (goods taken back against a bill, screen "Credit Notes"): the value first comes off
+what is still owed on that bill, then, for a customer on file, off their opening balance and other
+unpaid bills, oldest first. What is left is refunded (cash, UPI or bank transfer, with a
+reference), kept as an advance in their wallet (the default for customers on file), or kept for
+replacement goods: the replacement bill is paid with "Credit note" and the note's number, at the
+POS or when settling, and what isn't used stays on the note. A buyer not on file gets a refund or
+replacement goods. The register expects only the cash actually handed back. The printed credit
+note carries what Rule 53(1A) asks for (the original invoice's number and date, the seller's and
+a registered buyer's GSTIN, the value and tax) and not how it was settled. A credit note on a tax
+invoice to a registered buyer is refused after 30 November following that invoice's financial
+year (Section 34(2)). On a fallback counter the other bills are left alone and only cash is
+refunded.
+
+Unregistered buyers: the branch's stand-in customer is "Unregistered buyer", and bills print a
+name only when one was typed (an A4 tax invoice without one says "Buyer: Unregistered (B2C)"; a
+receipt slip prints no customer line). A tax invoice of ₹50,000 or more to a buyer without a GSTIN
+needs their name and address (Rule 46): typed at the POS, or the address saved on the customer.
+The address and state then print on the bill.
 
 Your data (Settings → Your data, admins): a sales register for any period as CSV (invoices and
 credit notes with the tax split, paid and owed), and, online, the whole business as a backup file

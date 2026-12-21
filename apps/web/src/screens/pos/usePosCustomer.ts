@@ -1,3 +1,4 @@
+import { UNREGISTERED_BUYER_NAME } from "@pos/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, authHeaders } from "../../lib/api";
@@ -57,7 +58,7 @@ export function usePosCustomer({
   const displayCustomerName =
     isWalkInSelected && normalizedWalkInCustomerName
       ? normalizedWalkInCustomerName
-      : (selectedCustomer?.name ?? "Walk In");
+      : (selectedCustomer?.name ?? UNREGISTERED_BUYER_NAME);
   const displayCustomerPhone =
     isWalkInSelected && normalizedWalkInCustomerPhone
       ? normalizedWalkInCustomerPhone

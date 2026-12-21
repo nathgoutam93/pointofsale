@@ -33,7 +33,7 @@ beforeAll(async () => {
   const counter = await sell([line(phone.id, { qty: 2, rate: 1000, taxRate: 18 }), line(rice.id, { qty: 4, rate: 50, taxRate: 0 })], 2560);
   // Shipped to Maharashtra: 1 phone (1000 + 180 IGST) and 150 phones (B2CL: 177,000).
   await sell([line(phone.id, { rate: 1000, taxRate: 18 })], 1180, { placeOfSupplyStateCode: '27' });
-  await sell([line(phone.id, { qty: 150, rate: 1000, taxRate: 18 })], 177000, { placeOfSupplyStateCode: '27' });
+  await sell([line(phone.id, { qty: 150, rate: 1000, taxRate: 18 })], 177000, { placeOfSupplyStateCode: '27', walkInCustomerName: 'Ramesh', walkInCustomerAddress: '4 Park St, Pune' });
   // One phone from the counter sale comes back.
   await t.ok('POST', `/sales/${counter.id}/return`, ctx.token, { refundMode: 'CASH', reason: 'Test return', lines: [{ saleLineId: counter.lines[0].id, qty: 1 }] });
 });

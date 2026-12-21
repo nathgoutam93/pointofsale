@@ -42,6 +42,19 @@ enum PaymentMode {
   CARD
   UPI
   WALLET
+  /// Paid from a credit note kept for a replacement (Payment.reference holds its number).
+  CREDIT_NOTE
+}
+
+/// Where the rest of a credit note's value went, after what the customer owed was taken off.
+enum RefundMode {
+  CASH
+  UPI
+  BANK_TRANSFER
+  /// Kept as an advance in the customer's wallet.
+  WALLET
+  /// Kept on the credit note, to pay for replacement goods (PaymentMode CREDIT_NOTE).
+  REPLACEMENT
 }
 
 enum WalletTxnType {
@@ -685,6 +698,7 @@ model SaleInvoice {
   receipts               Receipt[]
   returns                ReturnInvoice[]
   receiptAllocations     CustomerReceiptAllocation[]
+  creditNoteAllocations  CreditNoteAllocation[]
   createdAt              DateTime                    @default(now())
 
   @@index([branchId, createdAt])
@@ -790,37 +804,45 @@ model Receipt {
 }
 
 model ReturnInvoice {
-  id                String              @id @default(uuid())
-  saleInvoiceId     String
-  saleInvoice       SaleInvoice         @relation(fields: [saleInvoiceId], references: [id])
-  returnNo          String              @unique
+  id                 String                 @id @default(uuid())
+  saleInvoiceId      String
+  saleInvoice        SaleInvoice            @relation(fields: [saleInvoiceId], references: [id])
+  returnNo           String                 @unique
   /// The credit note series and financial year (start year) of returnNo.
-  documentSeries    String?
-  fiscalYear        Int?
-  totalAmount       Decimal             @db.Decimal(14, 2)
+  documentSeries     String?
+  fiscalYear         Int?
+  totalAmount        Decimal                @db.Decimal(14, 2)
   /// This return's share of the original invoice rounding; GST line amounts stay unchanged.
-  roundOff          Decimal             @default(0) @db.Decimal(14, 2)
+  roundOff           Decimal                @default(0) @db.Decimal(14, 2)
   /// totalAmount split into taxable value and tax by kind; the sums of the lines'.
-  taxableTotal      Decimal             @default(0) @db.Decimal(14, 2)
-  taxTotal          Decimal             @default(0) @db.Decimal(14, 2)
-  cgstTotal         Decimal             @default(0) @db.Decimal(14, 2)
-  sgstTotal         Decimal             @default(0) @db.Decimal(14, 2)
-  igstTotal         Decimal             @default(0) @db.Decimal(14, 2)
+  taxableTotal       Decimal                @default(0) @db.Decimal(14, 2)
+  taxTotal           Decimal                @default(0) @db.Decimal(14, 2)
+  cgstTotal          Decimal                @default(0) @db.Decimal(14, 2)
+  sgstTotal          Decimal                @default(0) @db.Decimal(14, 2)
+  igstTotal          Decimal                @default(0) @db.Decimal(14, 2)
   /// totalAmount = dueAdjusted + refundAmount: a return first lowers what the customer still
   /// owes on the bill, and only the rest is handed back (refundMode).
-  dueAdjusted       Decimal             @default(0) @db.Decimal(14, 2)
-  refundAmount      Decimal             @default(0) @db.Decimal(14, 2)
-  refundMode        PaymentMode
+  dueAdjusted        Decimal                @default(0) @db.Decimal(14, 2)
+  refundAmount       Decimal                @default(0) @db.Decimal(14, 2)
+  refundMode         RefundMode
+  /// UPI or bank reference of a refund.
+  refundReference    String?
+  /// Of totalAmount, what was taken off the customer's other unpaid bills (and opening
+  /// balance), oldest first, after this bill's own dues (see allocations).
+  otherBillsAdjusted Decimal                @default(0) @db.Decimal(14, 2)
+  /// REPLACEMENT: how much of refundAmount later bills have used.
+  replacementUsed    Decimal                @default(0) @db.Decimal(14, 2)
+  allocations        CreditNoteAllocation[]
   /// Why the goods came back, as the person making the return entered it.
-  reason            String?
+  reason             String?
   /// Who made the return; null on returns made before this was recorded.
-  createdBy         String?
-  createdByName     String?
+  createdBy          String?
+  createdByName      String?
   /// The register the refund was given from; null for returns made before this was recorded.
-  registerSessionId String?
-  registerSession   RegisterSession?    @relation(fields: [registerSessionId], references: [id])
-  lines             ReturnInvoiceLine[]
-  createdAt         DateTime            @default(now())
+  registerSessionId  String?
+  registerSession    RegisterSession?       @relation(fields: [registerSessionId], references: [id])
+  lines              ReturnInvoiceLine[]
+  createdAt          DateTime               @default(now())
 
   @@index([registerSessionId])
   @@index([saleInvoiceId])
@@ -1211,18 +1233,36 @@ model CustomerReceiptAllocation {
 /// balance), as of a date. It counts as their oldest bill: in what they owe, their credit
 /// limit, ageing and statement, and receipts pay it first. Set by admins.
 model CustomerOpeningBalance {
-  id            String                      @id @default(uuid())
-  customerId    String                      @unique
-  customer      Customer                    @relation(fields: [customerId], references: [id])
-  amount        Decimal                     @db.Decimal(14, 2)
+  id                    String                      @id @default(uuid())
+  customerId            String                      @unique
+  customer              Customer                    @relation(fields: [customerId], references: [id])
+  amount                Decimal                     @db.Decimal(14, 2)
   /// The date the balance stood at; it is aged from here.
-  asOf          DateTime
+  asOf                  DateTime
   /// Paid off it by customer receipts.
-  paidTotal     Decimal                     @default(0) @db.Decimal(14, 2)
-  note          String?
-  createdBy     String
-  createdByName String
-  createdAt     DateTime                    @default(now())
-  updatedAt     DateTime                    @updatedAt
-  allocations   CustomerReceiptAllocation[]
+  paidTotal             Decimal                     @default(0) @db.Decimal(14, 2)
+  note                  String?
+  createdBy             String
+  createdByName         String
+  createdAt             DateTime                    @default(now())
+  updatedAt             DateTime                    @updatedAt
+  allocations           CustomerReceiptAllocation[]
+  creditNoteAllocations CreditNoteAllocation[]
+}
+
+/// What a credit note took off one of the customer's other unpaid bills (added to its
+/// creditedTotal), or off their opening balance (added to its paidTotal).
+model CreditNoteAllocation {
+  id               String                  @id @default(uuid())
+  returnInvoiceId  String
+  returnInvoice    ReturnInvoice           @relation(fields: [returnInvoiceId], references: [id], onDelete: Restrict)
+  invoiceId        String?
+  invoice          SaleInvoice?            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  openingBalanceId String?
+  openingBalance   CustomerOpeningBalance? @relation(fields: [openingBalanceId], references: [id], onDelete: Restrict)
+  amount           Decimal                 @db.Decimal(14, 2)
+
+  @@index([returnInvoiceId])
+  @@index([invoiceId])
+  @@index([openingBalanceId])
 }

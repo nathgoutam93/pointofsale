@@ -31,7 +31,7 @@ export const CASHIER_PERMISSION_LABELS: Record<CashierPermission, { label: strin
   SEND_TRANSFERS: { label: 'Send transfers', detail: 'Send stock to another branch, or call a transfer back' },
   TOP_UP_WALLETS: { label: 'Top up wallets', detail: "Add credit to a customer's wallet" },
   CANCEL_SALES: { label: 'Cancel unpaid bills', detail: 'Cancel a bill nothing has been paid on, on the day it was made' },
-  MAKE_RETURNS: { label: 'Make returns', detail: 'Take goods back and refund them, within the return window' },
+  MAKE_RETURNS: { label: 'Make credit notes', detail: 'Take goods back on a credit note and settle it, within the credit note window' },
   SELL_PAST_STOCK: { label: 'Sell past stock', detail: 'Sell more than the stock count shows, when the business allows it' },
   PAY_SUPPLIERS: { label: 'Pay suppliers', detail: 'Record payments to suppliers, in cash from the drawer or otherwise' },
   CASH_AND_EXPENSES: { label: 'Cash in/out and expenses', detail: 'Put cash into or take it out of the drawer, and record expenses (from the drawer or otherwise)' }
@@ -41,8 +41,14 @@ export const CASHIER_PERMISSION_LABELS: Record<CashierPermission, { label: strin
 export function hasPermission(user: { role: 'ADMIN' | 'CASHIER'; permissions?: readonly string[] | null }, permission: CashierPermission) {
   return user.role === 'ADMIN' || !!user.permissions?.includes(permission);
 }
-export const paymentModeSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET']);
-export const returnRefundModeSchema = z.enum(['CASH', 'WALLET']);
+/** CREDIT_NOTE: paid from a credit note kept for replacement goods; the payment's reference is its number. */
+export const paymentModeSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET', 'CREDIT_NOTE']);
+/**
+ * Where the rest of a credit note's value goes, once what the customer owes is taken off:
+ * handed back (CASH, UPI, BANK_TRANSFER), kept as an advance in their wallet, or kept on the
+ * note to pay for replacement goods (paid with it as CREDIT_NOTE).
+ */
+export const returnRefundModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'WALLET', 'REPLACEMENT']);
 export const invoiceStatusSchema = z.enum(['DRAFT', 'SETTLED', 'PARTIALLY_SETTLED', 'CANCELLED']);
 export const stockTxnTypeSchema = z.enum([
   'OPENING',
