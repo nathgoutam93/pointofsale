@@ -159,6 +159,7 @@ export type { CompositionCategory, GstDocumentType, GstSupplyType, TaxpayerType 
 export {
   branchSchema,
   calendarDateSchema,
+  gstFilingFrequencySchema,
   dayRangeQuerySchema,
   CASHIER_PERMISSION_LABELS,
   CASHIER_PERMISSIONS,
@@ -168,7 +169,7 @@ export {
   moneySchema,
   supplierPaymentModeSchema
 } from './contract/shared.js';
-export type { CashierPermission } from './contract/shared.js';
+export type { CashierPermission, GstFilingFrequency } from './contract/shared.js';
 export {
   branchSettingsSchema,
   businessSettingsSchema,

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gstinCheckCharacter } from '@pos/contracts';
-import { cancellationRule, gstr1DueDate, type CancellationFacts } from '../src/sales/cancellation';
+import { cancellationRule, gstr1DueDate, reportingReturn, type CancellationFacts } from '../src/sales/cancellation';
 import { checkoutBody, line, startApp, type TestApp } from './helpers';
 
 // Cancelling bills: admins until the month's GSTR-1 is marked filed (then a credit note), with
@@ -19,6 +19,8 @@ const facts = (overrides: Partial<CancellationFacts> = {}): CancellationFacts =>
   cancelWithinDays: null,
   sellerGstin: '29ABCDE1234F1ZW',
   filed: false,
+  filingFrequency: 'MONTHLY',
+  b2b: false,
   ...overrides
 });
 
@@ -30,6 +32,21 @@ describe('the cancel rule', () => {
     expect(cancellationRule(facts({ today: '2026-11-12' }))).toMatchObject({ allowed: true, confirmNotFiled: true });
     // Without a GSTIN there is no GSTR-1 to worry about.
     expect(cancellationRule(facts({ today: '2027-02-01', sellerGstin: null }))).toMatchObject({ allowed: true, confirmNotFiled: false });
+  });
+
+  it('follows quarterly filers: B2B bills of the first two months in IFF, the rest in the quarter', () => {
+    expect(reportingReturn('2026-10', 'MONTHLY', true)).toEqual({ returnName: 'GSTR-1', dueDate: '2026-11-11' });
+    expect(reportingReturn('2026-10', 'QUARTERLY', true)).toEqual({ returnName: 'IFF', dueDate: '2026-11-13' });
+    expect(reportingReturn('2026-11', 'QUARTERLY', true)).toEqual({ returnName: 'IFF', dueDate: '2026-12-13' });
+    expect(reportingReturn('2026-12', 'QUARTERLY', true)).toEqual({ returnName: 'GSTR-1', dueDate: '2027-01-13' });
+    expect(reportingReturn('2026-10', 'QUARTERLY', false)).toEqual({ returnName: 'GSTR-1', dueDate: '2027-01-13' });
+    expect(reportingReturn('2027-01', 'QUARTERLY', false)).toEqual({ returnName: 'GSTR-1', dueDate: '2027-04-13' });
+    // A B2C bill of 1 October: no question to ask until the quarter's GSTR-1 is due on 13 January.
+    expect(cancellationRule(facts({ filingFrequency: 'QUARTERLY', today: '2027-01-13' }))).toMatchObject({ allowed: true, confirmNotFiled: false, returnName: 'GSTR-1' });
+    expect(cancellationRule(facts({ filingFrequency: 'QUARTERLY', today: '2027-01-14' }))).toMatchObject({ confirmNotFiled: true });
+    // A B2B bill: its IFF, due 13 November.
+    expect(cancellationRule(facts({ filingFrequency: 'QUARTERLY', b2b: true, today: '2026-11-14' }))).toMatchObject({ confirmNotFiled: true, returnName: 'IFF', dueDate: '2026-11-13' });
+    expect(cancellationRule(facts({ filingFrequency: 'QUARTERLY', b2b: true, filed: true })).reason).toMatch(/October 2026's IFF for .* is marked filed/);
   });
 
   it('refuses once the month is marked filed, offering a credit note', () => {

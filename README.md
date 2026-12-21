@@ -563,6 +563,7 @@ Email (online server: `SMTP_URL` and `MAIL_FROM`; `MAIL_TRANSPORT=log` prints em
 - Counters per branch (set up by admins in Settings → Branches): each counter runs its own register and cash drawer, so several cashiers can sell in a branch at once
 - GST invoice and credit note numbers per counter: `{branch code}/{counter}/{YY}/{count}`, e.g. `MAI/1/26/00001` and credit notes `MAIR/1/26/00001` (branch codes are exactly 3 letters or digits; the count restarts every April)
 - Registers on Reports: sales, purchases, credit notes and debit notes for a financial year (April to March) or any dates up to three years, one row per document with the GST split, the other party's GSTIN and its status; printed, or as CSV (`GET /reports/registers/:kind`, `GET /exports/registers/:kind.csv`, admins)
+- Quarterly (QRMP) GST filers (Settings → GSTR-1 filing): IFF for a quarter's first two months on the GST screen (B2B invoices up to ₹50 lakh a month and their credit notes, in the GSTR-1 layout); once an IFF is marked filed, the quarter's GSTR-1 leaves those out
 - Sales, Credit Notes and Purchases narrow to a financial year or custom dates on the server; searching a bill number reaches every year
 - Debit note numbers per branch for purchase returns: `{branch code}D/{YY}/{count}`, e.g. `MAID/26/00001` (returns made before had `PRT-MAI-000001`, kept as they were)
 

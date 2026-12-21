@@ -31,6 +31,7 @@ export type BusinessSettingsForm = {
   /** Days; empty for no limit. */
   returnWindowDays: string;
   cancelWithinDays: string;
+  gstFilingFrequency: "MONTHLY" | "QUARTERLY";
   roundOffMode: "NONE" | "NEAREST_1" | "NEAREST_050";
   allowNegativeStock: boolean;
   bank: BankDetailsForm;

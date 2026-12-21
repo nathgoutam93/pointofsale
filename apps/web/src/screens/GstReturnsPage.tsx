@@ -5,10 +5,11 @@ import { api, authHeaders } from "../lib/api";
 import { Gstr1View } from "./gst/Gstr1View";
 import { CompositionView } from "./gst/CompositionView";
 import { Gstr3bView } from "./gst/Gstr3bView";
+import { IffView } from "./gst/IffView";
 import { requireAdmin } from "./route-helpers";
 
 type PeriodKind = "month" | "quarter";
-type ReturnKind = "GSTR1" | "GSTR3B" | "CMP08" | "GSTR4";
+type ReturnKind = "GSTR1" | "IFF" | "GSTR3B" | "CMP08" | "GSTR4";
 
 const QUARTERS = [
   { label: "April - June", months: [4, 6] },
@@ -19,7 +20,7 @@ const QUARTERS = [
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** GST returns for a GSTIN and period: GSTR-1 and GSTR-3B (regular), CMP-08 and GSTR-4 (composition). */
+/** GST returns for a GSTIN and period: GSTR-1, IFF (quarterly filers) and GSTR-3B (regular), CMP-08 and GSTR-4 (composition). */
 export function GstReturnsPage() {
   requireAdmin();
   const today = useMemo(() => new Date(), []);
@@ -46,9 +47,23 @@ export function GstReturnsPage() {
   useEffect(() => {
     if (!gstin && gstins.data?.length) setGstin(gstins.data[0].gstin);
   }, [gstin, gstins.data]);
+  // Quarterly filers (Settings) start on the quarter, and are offered IFF.
+  const business = useQuery({
+    queryKey: ["business-settings"],
+    queryFn: async () => {
+      const res = await api.business.get({ extraHeaders: authHeaders() });
+      if (res.status !== 200) throw new Error("Failed to load business settings");
+      return res.body;
+    },
+  });
+  const quarterly = business.data?.gstFilingFrequency === "QUARTERLY";
+  useEffect(() => {
+    if (quarterly) setKind("quarter");
+  }, [quarterly]);
 
   // CMP-08 is always for a quarter; GSTR-4 for a whole financial year.
-  const periodKind: PeriodKind | "year" = returnKind === "CMP08" ? "quarter" : returnKind === "GSTR4" ? "year" : kind;
+  // IFF is for one month.
+  const periodKind: PeriodKind | "year" = returnKind === "CMP08" ? "quarter" : returnKind === "GSTR4" ? "year" : returnKind === "IFF" ? "month" : kind;
   const period = useMemo(() => {
     if (periodKind === "year") return { from: `${fyStart}-04`, to: `${fyStart + 1}-03` };
     if (periodKind === "month") return { from: month, to: month };
@@ -71,6 +86,7 @@ export function GstReturnsPage() {
             Return
             <select className="field" value={returnKind} onChange={(e) => setReturnKind(e.target.value as ReturnKind)}>
               <option value="GSTR1">GSTR-1 (outward supplies)</option>
+              {quarterly ? <option value="IFF">IFF (quarterly B2B)</option> : null}
               <option value="GSTR3B">GSTR-3B (summary)</option>
               <option value="CMP08">CMP-08 (composition, quarterly)</option>
               <option value="GSTR4">GSTR-4 (composition, yearly)</option>
@@ -136,6 +152,8 @@ export function GstReturnsPage() {
       {gstin ? (
         returnKind === "GSTR1" ? (
           <Gstr1View gstin={gstin} period={period} />
+        ) : returnKind === "IFF" ? (
+          <IffView gstin={gstin} month={month} />
         ) : returnKind === "GSTR3B" ? (
           <Gstr3bView gstin={gstin} period={period} />
         ) : (

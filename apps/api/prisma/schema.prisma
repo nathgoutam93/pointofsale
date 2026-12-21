@@ -118,6 +118,12 @@ enum TaxMode {
 }
 
 /// How a bill's total is rounded: not at all, to the nearest rupee, or to the nearest 50 paise.
+/// How often GSTR-1 is filed. QUARTERLY: the QRMP scheme, with IFF for B2B in the first two months.
+enum GstFilingFrequency {
+  MONTHLY
+  QUARTERLY
+}
+
 enum RoundOffMode {
   NONE
   NEAREST_1
@@ -236,6 +242,8 @@ model BusinessSettings {
   /// Admins may cancel a bill only this many days after it was made (calendar days in the business
   /// time zone), on top of the GSTR-1 rule. Null: until its month's GSTR-1 is marked filed.
   cancelWithinDays          Int?
+  /// MONTHLY, or QUARTERLY (QRMP): GSTR-1 each quarter, B2B of its first two months in IFF.
+  gstFilingFrequency        GstFilingFrequency @default(MONTHLY)
   /// Rounds each bill's total (see SaleInvoice.roundOff).
   roundOffMode              RoundOffMode  @default(NONE)
   /// When the stock count is wrong: let admins (and cashiers given SELL_PAST_STOCK) sell more
@@ -1301,7 +1309,8 @@ model CreditNoteAllocation {
 model GstFiling {
   id          String   @id @default(uuid())
   gstin       String
-  /// GSTR1 for now.
+  /// GSTR1 (a month; a quarterly filer's quarter marks its three months), or IFF (a quarterly
+  /// filer's first or second month: its B2B invoices and their credit notes).
   returnType  String
   /// YYYY-MM.
   period      String

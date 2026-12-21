@@ -116,7 +116,10 @@ const gstPeriodQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' }),
   to: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' })
 });
-/** A month's GSTR-1 marked filed on the portal. */
+const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' });
+/** GSTR1, or IFF (a quarterly filer's first or second month). */
+export const gstFilingReturnTypeSchema = z.enum(['GSTR1', 'IFF']);
+/** A month's GSTR-1 or IFF marked filed on the portal. */
 export const gstFilingSchema = z.object({
   id: z.string().uuid(),
   gstin: z.string(),
@@ -182,7 +185,33 @@ export const gstRoutes = c.router({
       })
     }
   },
-  /** The months a GSTIN's GSTR-1 is marked filed, newest first. */
+  /**
+   * Quarterly (QRMP) filers: the IFF for the quarter's first or second month, the month's B2B
+   * invoices and their credit notes, up to ₹50 lakh of invoices (the rest go in the quarter's GSTR-1).
+   */
+  iff: {
+    method: 'GET',
+    path: '/gst/iff',
+    query: z.object({ gstin: gstinSchema, month: monthSchema }),
+    responses: {
+      200: z.object({
+        gstin: z.string(),
+        month: z.string(),
+        json: z.record(z.unknown()),
+        problems: z.array(z.object({ severity: z.enum(['error', 'warning']), message: z.string() })),
+        summary: z.object({
+          b2b: z.array(z.object({ ctin: z.string(), inum: z.string(), idt: z.string(), pos: z.string(), val: z.number() }).passthrough()),
+          cdnr: z.array(z.object({ ctin: z.string(), nt_num: z.string(), nt_dt: z.string(), pos: z.string(), val: z.number() }).passthrough()),
+          /** Value of the B2B invoices in the file, and the monthly limit. */
+          invoiceValue: z.number(),
+          limit: z.number(),
+          /** B2B invoices over the limit, left for the quarter's GSTR-1. */
+          leftForQuarter: z.array(z.string())
+        })
+      })
+    }
+  },
+  /** The months a GSTIN's GSTR-1 (and IFF) are marked filed, newest first. */
   filings: {
     method: 'GET',
     path: '/gst/filings',
@@ -193,14 +222,14 @@ export const gstRoutes = c.router({
   markFiled: {
     method: 'POST',
     path: '/gst/filings',
-    body: gstPeriodQuerySchema,
+    body: gstPeriodQuerySchema.extend({ returnType: gstFilingReturnTypeSchema.default('GSTR1') }),
     responses: { 201: z.array(gstFilingSchema) }
   },
   /** Admins: undo a month marked filed by mistake. */
   unmarkFiled: {
     method: 'POST',
     path: '/gst/filings/unmark',
-    body: z.object({ gstin: gstinSchema, period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' }) }),
+    body: z.object({ gstin: gstinSchema, period: monthSchema, returnType: gstFilingReturnTypeSchema.default('GSTR1') }),
     responses: { 200: z.object({ removed: z.boolean() }) }
   },
   gstins: {

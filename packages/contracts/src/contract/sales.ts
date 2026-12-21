@@ -315,10 +315,13 @@ export const salesRoutes = c.router({
         reason: z.string().nullable(),
         /** Offer a credit note instead. */
         creditNoteInstead: z.boolean(),
-        /** Past the 11th of the next month: the admin confirms the month's GSTR-1 isn't filed yet. */
+        /** Past the return's due date: the admin confirms it isn't filed yet. */
         confirmNotFiled: z.boolean(),
         /** YYYY-MM of the bill. */
         period: z.string(),
+        /** The return the bill is reported in (IFF: a quarterly filer's B2B bill of the quarter's first two months), and its due date. */
+        returnName: z.enum(['GSTR-1', 'IFF']).default('GSTR-1'),
+        dueDate: z.string().default(''),
         walletPaid: moneySchema,
         /** Paid in cash, card or UPI: refunded or kept as an advance (refundMode). */
         refundable: moneySchema,

@@ -388,3 +388,26 @@ entries. No deletion job. No manual clearing.
   - Two clicks: type the number in Sales search (any year) and click the bill; or pick the year.
   - Tests: registers and limits in `exports.test.ts`; a two-year-old bill, credit note and
     purchase in `list-paging.test.ts`; `period.test.ts`; e2e `registers.spec.ts`.
+- 2026-12-21: item 8, IFF for quarterly filers:
+  - `BusinessSettings.gstFilingFrequency` (MONTHLY / QUARTERLY), migration
+    `20261221190000_gst_filing_frequency`. One setting for the business, though QRMP is chosen per
+    GSTIN: a business with GSTINs on different schemes isn't covered.
+  - `buildIff` in `gstr1.ts`: the month's B2B and CDNR from `buildGstr1` itself, so they can't
+    drift apart. Invoices are taken oldest first up to ₹50 lakh (`IFF_INVOICE_LIMIT`); the rest are
+    named in a warning and stay in the quarter's GSTR-1. All CDNR notes go in.
+  - `GET /gst/iff?gstin&month`, quarterly filers only, months 1 and 2 of a quarter. IFF is marked
+    filed like GSTR-1 (`GstFiling.returnType = 'IFF'`, `/gst/filings` with `returnType`).
+  - Quarter's GSTR-1: for each month whose IFF is marked filed, the same selection is left out of
+    B2B and CDNR (`furnished`), with a warning naming the months. HSN, nil and document summaries
+    still cover the whole quarter.
+  - Cancelling: a quarterly filer's B2B bill of months 1–2 is blocked once that month's IFF is
+    marked filed, and "not filed yet" is asked after the 13th of the next month. Other bills wait
+    for the quarter's GSTR-1 (the 13th after the quarter). Monthly filers are unchanged (the 11th).
+    The cancel dialog names the return and its due date.
+  - Web: Settings → "GSTR-1 filing"; the GST screen offers IFF for quarterly filers and starts
+    on the quarter.
+  - Not yet checked: the IFF JSON upload on the portal (the "done when"). It is the GSTR-1
+    layout with only `b2b` and `cdnr`, which is my reading of the offline tool's IFF import.
+    That needs the same portal test as item 1, on a quarterly test registration.
+  - Tests: `iff.test.ts`, IFF and quarter cases in `gstr1-builder.test.ts`, due dates in
+    `cancellation.test.ts`, e2e `iff.spec.ts`.

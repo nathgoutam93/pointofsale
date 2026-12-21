@@ -17,6 +17,7 @@ export const businessSettingsSelect = {
   hsnMinDigits: true,
   returnWindowDays: true,
   cancelWithinDays: true,
+  gstFilingFrequency: true,
   roundOffMode: true,
   allowNegativeStock: true,
   scaleBarcode: true,

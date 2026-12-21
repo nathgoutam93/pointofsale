@@ -2,8 +2,10 @@
 // a filed GSTR-1, so admins may cancel until the bill's month is marked filed (GstFiling); after
 // that, and in the other cases below, the way out is a credit note.
 
-/** The day GSTR-1 for a month is due: the 11th of the next month. */
+/** GSTR-1 for a month is due on the 11th of the next month. */
 export const GSTR1_DUE_DAY = 11;
+/** Quarterly (QRMP) filers: IFF on the 13th of the next month, the quarter's GSTR-1 on the 13th after the quarter. */
+export const QRMP_DUE_DAY = 13;
 
 /** Everything the rule looks at, read from the bill and the business. Dates are YYYY-MM-DD, in the business time zone. */
 export type CancellationFacts = {
@@ -26,8 +28,12 @@ export type CancellationFacts = {
   cancelWithinDays: number | null;
   /** The seller's GSTIN on the bill; null when the business wasn't registered. */
   sellerGstin: string | null;
-  /** Its month's GSTR-1 is marked filed. */
+  /** Reported in a return marked filed: its month's GSTR-1 (or quarter's), or for a B2B bill of a quarterly filer, the month's IFF. */
   filed: boolean;
+  /** BusinessSettings.gstFilingFrequency. */
+  filingFrequency: 'MONTHLY' | 'QUARTERLY';
+  /** Sold to a registered buyer (B2B): a quarterly filer reports it in IFF for the quarter's first two months. */
+  b2b: boolean;
 };
 
 export type CancellationRule = {
@@ -40,6 +46,9 @@ export type CancellationRule = {
   confirmNotFiled: boolean;
   /** YYYY-MM of the bill. */
   period: string;
+  /** The return the bill is reported in, and the day it is due (YYYY-MM-DD). */
+  returnName: 'GSTR-1' | 'IFF';
+  dueDate: string;
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -63,6 +72,19 @@ export function gstr1DueDate(period: string) {
 }
 
 /**
+ * The return a bill of `period` is reported in, and when it is due. Monthly filers: GSTR-1 by
+ * the 11th of the next month. Quarterly (QRMP): a B2B bill of a quarter's first two months in
+ * IFF by the 13th of the next month; the rest in the quarter's GSTR-1, by the 13th after it.
+ */
+export function reportingReturn(period: string, frequency: 'MONTHLY' | 'QUARTERLY', b2b: boolean): { returnName: 'GSTR-1' | 'IFF'; dueDate: string } {
+  if (frequency === 'MONTHLY') return { returnName: 'GSTR-1', dueDate: gstr1DueDate(period) };
+  const [year, month] = period.split('-').map(Number);
+  const iff = b2b && month % 3 !== 0;
+  const dueMonth = iff ? month : month + ((3 - (month % 3)) % 3);
+  return { returnName: iff ? 'IFF' : 'GSTR-1', dueDate: new Date(Date.UTC(year, dueMonth, QRMP_DUE_DAY)).toISOString().slice(0, 10) };
+}
+
+/**
  * Whether the bill can be cancelled by this user now. Cashiers (allowed to cancel unpaid bills):
  * only an unpaid bill on the day it was made. Admins: while its month's GSTR-1 isn't marked filed
  * (confirming it isn't once its due date has passed) and within the business's day limit, if
@@ -70,13 +92,14 @@ export function gstr1DueDate(period: string) {
  */
 export function cancellationRule(facts: CancellationFacts): CancellationRule {
   const period = facts.madeOn.slice(0, 7);
-  const no = (reason: string, creditNoteInstead = true): CancellationRule => ({ allowed: false, reason, creditNoteInstead, confirmNotFiled: false, period });
+  const reporting = reportingReturn(period, facts.filingFrequency, facts.b2b);
+  const no = (reason: string, creditNoteInstead = true): CancellationRule => ({ allowed: false, reason, creditNoteInstead, confirmNotFiled: false, period, ...reporting });
   if (facts.cancelled) return no(`${facts.invoiceNo} is already cancelled`, false);
 
   if (!facts.isAdmin) {
     if (facts.paidTotal > 0) return no(`${facts.invoiceNo} has payments on it; only an admin can cancel it. Make a credit note instead.`);
     if (facts.madeOn !== facts.today) return no(`${facts.invoiceNo} was made on an earlier day, so only an admin can cancel it. Make a credit note instead.`);
-    return { allowed: true, reason: null, creditNoteInstead: false, confirmNotFiled: false, period };
+    return { allowed: true, reason: null, creditNoteInstead: false, confirmNotFiled: false, period, ...reporting };
   }
 
   if (facts.hasCreditNotes) return no(`${facts.invoiceNo} already has credit notes, so it can't be cancelled; make a credit note for the rest instead.`);
@@ -89,8 +112,8 @@ export function cancellationRule(facts: CancellationFacts): CancellationRule {
     return no(`Bills can be cancelled up to ${facts.cancelWithinDays} days after they are made (Settings); make a credit note for ${facts.invoiceNo} instead.`);
   }
   if (facts.sellerGstin && facts.filed) {
-    return no(`${periodLabel(period)}'s GSTR-1 for ${facts.sellerGstin} is marked filed, so ${facts.invoiceNo} can't be cancelled; make a credit note instead.`);
+    return no(`${periodLabel(period)}'s ${reporting.returnName} for ${facts.sellerGstin} is marked filed, so ${facts.invoiceNo} can't be cancelled; make a credit note instead.`);
   }
-  const confirmNotFiled = !!facts.sellerGstin && facts.today > gstr1DueDate(period);
-  return { allowed: true, reason: null, creditNoteInstead: false, confirmNotFiled, period };
+  const confirmNotFiled = !!facts.sellerGstin && facts.today > reporting.dueDate;
+  return { allowed: true, reason: null, creditNoteInstead: false, confirmNotFiled, period, ...reporting };
 }

@@ -91,6 +91,7 @@ export class SettingsService {
     hsnMinDigits?: number;
     returnWindowDays?: number | null;
     cancelWithinDays?: number | null;
+    gstFilingFrequency?: 'MONTHLY' | 'QUARTERLY';
     roundOffMode?: 'NONE' | 'NEAREST_1' | 'NEAREST_050';
     allowNegativeStock?: boolean;
     scaleBarcode?: ScaleBarcode | null;
@@ -113,6 +114,7 @@ export class SettingsService {
           hsnMinDigits: input.hsnMinDigits,
           returnWindowDays: input.returnWindowDays,
           cancelWithinDays: input.cancelWithinDays,
+          gstFilingFrequency: input.gstFilingFrequency,
           roundOffMode: input.roundOffMode,
           allowNegativeStock: input.allowNegativeStock,
           scaleBarcode: input.scaleBarcode === null ? Prisma.DbNull : input.scaleBarcode,

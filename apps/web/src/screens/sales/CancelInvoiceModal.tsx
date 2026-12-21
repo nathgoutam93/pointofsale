@@ -2,6 +2,9 @@ import { useState } from "react";
 import { inr } from "../route-helpers";
 import { periodLabel, type Cancellation, type CancelInvoicePayload, type CancelRefundMode } from "./cancellation";
 
+/** "11 Nov 2026" for 2026-11-11. */
+const dueDay = (date: string) => (date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "its due date");
+
 const REFUND_CHOICES: Array<{ value: CancelRefundMode; label: string }> = [
   { value: "CASH", label: "Cash from this register" },
   { value: "UPI", label: "UPI" },
@@ -39,7 +42,7 @@ export function CancelInvoiceModal({
 
   const submit = () => {
     if (reason.trim().length < 3) return setError("Say why the bill is cancelled.");
-    if (check.confirmNotFiled && !notFiled) return setError(`Tick that ${periodLabel(check.period)}'s GSTR-1 is not filed yet, or make a credit note instead.`);
+    if (check.confirmNotFiled && !notFiled) return setError(`Tick that ${periodLabel(check.period)}'s ${check.returnName} is not filed yet, or make a credit note instead.`);
     setError("");
     onCancel({
       invoiceId,
@@ -95,8 +98,8 @@ export function CancelInvoiceModal({
           <label className="mt-4 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             <input type="checkbox" className="mt-0.5" checked={notFiled} onChange={(e) => setNotFiled(e.target.checked)} />
             <span>
-              {periodLabel(check.period)}'s GSTR-1 is not filed yet. (It was due on the 11th; once filed, a bill can't be cancelled, only credited. This is
-              recorded in the activity log.)
+              {periodLabel(check.period)}'s {check.returnName} is not filed yet. (It was due on {dueDay(check.dueDate)}; once filed, a bill can't be
+              cancelled, only credited. This is recorded in the activity log.)
             </span>
           </label>
         ) : null}

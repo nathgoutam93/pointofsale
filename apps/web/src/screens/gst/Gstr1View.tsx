@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gstStateLabel } from "@pos/contracts";
 import { api, apiErrorMessage, authHeaders } from "../../lib/api";
-import { Problems, ReportStatus, Table, type GstPeriod } from "./shared";
+import { downloadJson, Problems, ReportStatus, Table, type GstPeriod } from "./shared";
 
 /** GSTR-1: a preview of every section, what to fix, and the JSON file to upload. */
 export function Gstr1View({ gstin, period }: { gstin: string; period: GstPeriod }) {
@@ -19,17 +19,7 @@ export function Gstr1View({ gstin, period }: { gstin: string; period: GstPeriod 
   const errors = data?.problems.filter((p) => p.severity === "error") ?? [];
 
   const download = () => {
-    if (!data) return;
-    const fp = String(data.json.fp ?? "");
-    const blob = new Blob([JSON.stringify(data.json, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `GSTR1_${data.gstin}_${fp}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    if (data) downloadJson(data.json, `GSTR1_${data.gstin}_${String(data.json.fp ?? "")}.json`);
   };
 
   return (
@@ -151,10 +141,12 @@ function monthsOf(period: GstPeriod) {
 }
 
 /**
- * Whether the period's GSTR-1 is marked filed. Once it is, its bills can't be cancelled, only
- * credited; marking it is how the software knows (it can't see the portal).
+ * Whether the period's GSTR-1 (or a month's IFF) is marked filed. Once it is, its bills (an
+ * IFF's B2B bills) can't be cancelled, only credited, and the quarter's GSTR-1 leaves out what
+ * an IFF held; marking it is how the software knows (it can't see the portal).
  */
-function FilingStatus({ gstin, period }: { gstin: string; period: GstPeriod }) {
+export function FilingStatus({ gstin, period, returnType = "GSTR1" }: { gstin: string; period: GstPeriod; returnType?: "GSTR1" | "IFF" }) {
+  const label = returnType === "IFF" ? "IFF" : "GSTR-1";
   const queryClient = useQueryClient();
   const filings = useQuery({
     queryKey: ["gst-filings", gstin],
@@ -168,23 +160,24 @@ function FilingStatus({ gstin, period }: { gstin: string; period: GstPeriod }) {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["gst-filings", gstin] });
     void queryClient.invalidateQueries({ queryKey: ["sales-cancellation"] });
+    void queryClient.invalidateQueries({ queryKey: ["gstr1"] });
   };
   const mark = useMutation({
     mutationFn: async () => {
-      const res = await api.gst.markFiled({ body: { gstin, ...period }, extraHeaders: authHeaders() });
+      const res = await api.gst.markFiled({ body: { gstin, ...period, returnType }, extraHeaders: authHeaders() });
       if (res.status !== 201) throw new Error(apiErrorMessage(res.body, "Failed to mark it filed"));
     },
     onSuccess: refresh,
   });
   const unmark = useMutation({
     mutationFn: async (month: string) => {
-      const res = await api.gst.unmarkFiled({ body: { gstin, period: month }, extraHeaders: authHeaders() });
+      const res = await api.gst.unmarkFiled({ body: { gstin, period: month, returnType }, extraHeaders: authHeaders() });
       if (res.status !== 200) throw new Error(apiErrorMessage(res.body, "Failed to undo it"));
     },
     onSuccess: refresh,
   });
   const months = monthsOf(period);
-  const filedBy = new Map((filings.data ?? []).map((row) => [row.period, row]));
+  const filedBy = new Map((filings.data ?? []).filter((row) => row.returnType === returnType).map((row) => [row.period, row]));
   const allFiled = months.length > 0 && months.every((month) => filedBy.has(month));
   const error = (mark.error ?? unmark.error) as Error | null;
 
@@ -198,7 +191,7 @@ function FilingStatus({ gstin, period }: { gstin: string; period: GstPeriod }) {
             className="btn-secondary"
             disabled={mark.isPending}
             onClick={() => {
-              if (window.confirm("Mark this GSTR-1 as filed? Its bills can then no longer be cancelled, only credited with a credit note.")) mark.mutate();
+              if (window.confirm(`Mark this ${label} as filed? Its ${returnType === "IFF" ? "B2B " : ""}bills can then no longer be cancelled, only credited with a credit note.`)) mark.mutate();
             }}
           >
             Mark as Filed
@@ -228,7 +221,7 @@ function FilingStatus({ gstin, period }: { gstin: string; period: GstPeriod }) {
                   </button>
                 </>
               ) : (
-                <span>Not marked filed: admins can still cancel its bills.</span>
+                <span>Not marked filed: admins can still cancel its {returnType === "IFF" ? "B2B " : ""}bills.</span>
               )}
             </li>
           );

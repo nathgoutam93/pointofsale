@@ -15,7 +15,7 @@ import { StockService } from '../stock/stock.service';
 import { splitOverShares } from '../stock/batches';
 import { businessToday, sharesOfLines, takeFromBatches, takenOrder } from '../stock/batch-stock';
 import { CustomersService, walletTxnAuthor } from '../customers/customers.service';
-import { cancellationRule, GSTR1_DUE_DAY, periodLabel } from './cancellation';
+import { cancellationRule, periodLabel } from './cancellation';
 import { ReceivablesService } from '../customers/receivables.service';
 import { RegistersService } from '../registers/registers.service';
 import { localDate } from '../reports/zoned-dates';
@@ -344,14 +344,18 @@ export class SalesService {
       }
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
-    const { timezone, cancelWithinDays } = await this.settings.ensureBusinessSettings(tx);
+    const { timezone, cancelWithinDays, gstFilingFrequency } = await this.settings.ensureBusinessSettings(tx);
     const day = (at: Date) => {
       const { year, month, day: d } = localDate(at, timezone);
       return `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     };
     const madeOn = day(invoice.createdAt);
+    // Filed: the month's GSTR-1 (a quarter marks its three months), or for a B2B bill, its month's IFF.
+    const b2b = !!invoice.buyerGstin?.trim();
     const filed = invoice.sellerGstin
-      ? !!(await tx.gstFiling.findUnique({ where: { gstin_returnType_period: { gstin: invoice.sellerGstin, returnType: 'GSTR1', period: madeOn.slice(0, 7) } } }))
+      ? (await tx.gstFiling.count({
+          where: { gstin: invoice.sellerGstin, period: madeOn.slice(0, 7), returnType: { in: b2b && gstFilingFrequency === 'QUARTERLY' ? ['GSTR1', 'IFF'] : ['GSTR1'] } }
+        })) > 0
       : false;
     const paidBy = (modes: PaymentMode[]) => round2(invoice.payments.filter((p) => modes.includes(p.mode)).reduce((sum, p) => sum + toNumber(p.amount), 0));
     const rule = cancellationRule({
@@ -367,7 +371,9 @@ export class SalesService {
       receiptNos: [...new Set(invoice.receiptAllocations.map((a) => a.receipt.receiptNo))],
       cancelWithinDays: cancelWithinDays ?? null,
       sellerGstin: invoice.sellerGstin,
-      filed
+      filed,
+      filingFrequency: gstFilingFrequency,
+      b2b
     });
     return {
       invoice,
@@ -404,7 +410,7 @@ export class SalesService {
       const { invoice, rule, walletPaid, refundable } = await this.cancellationFacts(tx, session, branchId, invoiceId);
       if (!rule.allowed) throw new BadRequestException(rule.reason ?? "This bill can't be cancelled");
       if (rule.confirmNotFiled && !input.gstr1NotFiled) {
-        throw new BadRequestException(`GSTR-1 for ${periodLabel(rule.period)} was due on the ${GSTR1_DUE_DAY}th. Confirm it is not filed yet to cancel ${invoice.invoiceNo}; if it is, make a credit note instead.`);
+        throw new BadRequestException(`${rule.returnName} for ${periodLabel(rule.period)} was due on ${rule.dueDate}. Confirm it is not filed yet to cancel ${invoice.invoiceNo}; if it is, make a credit note instead.`);
       }
 
       // Where what was paid in cash, card or UPI goes.
@@ -487,7 +493,7 @@ export class SalesService {
           entityType: 'SaleInvoice',
           entityId: invoice.id,
           branchId: invoice.branchId,
-          summary: `Cancelled ${invoice.invoiceNo} (${toNumber(invoice.grandTotal).toFixed(2)})${money.length ? `, ${money.join(', ')}` : ''}: ${cancelReason}${rule.confirmNotFiled ? ` (confirmed ${periodLabel(rule.period)}'s GSTR-1 is not filed)` : ''}`,
+          summary: `Cancelled ${invoice.invoiceNo} (${toNumber(invoice.grandTotal).toFixed(2)})${money.length ? `, ${money.join(', ')}` : ''}: ${cancelReason}${rule.confirmNotFiled ? ` (confirmed ${periodLabel(rule.period)}'s ${rule.returnName} is not filed)` : ''}`,
           details: {
             invoiceNo: invoice.invoiceNo,
             grandTotal: toNumber(invoice.grandTotal),

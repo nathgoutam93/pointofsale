@@ -28,7 +28,7 @@ export class GstController {
     @Body(new ZodValidationPipe(appContract.gst.markFiled.body)) body: Parsed<typeof appContract.gst.markFiled.body>,
     @Headers() headers: RequestHeaders
   ) {
-    return this.gst.markFiled(requireAdminSession(headers), body.gstin, body.from, body.to);
+    return this.gst.markFiled(requireAdminSession(headers), body.gstin, body.from, body.to, body.returnType);
   }
 
   @Post('/gst/filings/unmark')
@@ -37,7 +37,7 @@ export class GstController {
     @Body(new ZodValidationPipe(appContract.gst.unmarkFiled.body)) body: Parsed<typeof appContract.gst.unmarkFiled.body>,
     @Headers() headers: RequestHeaders
   ) {
-    return this.gst.unmarkFiled(requireAdminSession(headers), body.gstin, body.period);
+    return this.gst.unmarkFiled(requireAdminSession(headers), body.gstin, body.period, body.returnType);
   }
 
   @Get('/gst/gstr1')
@@ -47,6 +47,15 @@ export class GstController {
   ) {
     requireAdminSession(headers);
     return this.gst.gstr1(query.gstin, query.from, query.to);
+  }
+
+  @Get('/gst/iff')
+  iff(
+    @Query(new ZodValidationPipe(appContract.gst.iff.query)) query: Parsed<typeof appContract.gst.iff.query>,
+    @Headers() headers: RequestHeaders
+  ) {
+    requireAdminSession(headers);
+    return this.gst.iff(query.gstin, query.month);
   }
 
   @Get('/gst/gstr3b')

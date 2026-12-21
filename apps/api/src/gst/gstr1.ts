@@ -66,6 +66,31 @@ export type Gstr1Return = {
 
 export type Gstr1Problem = { severity: 'error' | 'warning'; message: string };
 
+/**
+ * IFF (quarterly filers' first two months) takes at most this value (₹) of B2B invoices a month;
+ * the rest are reported in the quarter's GSTR-1. ₹50 lakh; check it is still current.
+ */
+export const IFF_INVOICE_LIMIT = 5_000_000;
+
+/** What buildGstr1 needs: a GSTIN's documents for a month or quarter. */
+export type Gstr1Input = {
+  gstin: string;
+  /** Filing period as the portal writes it: MMYYYY of the period's (last) month. */
+  fp: string;
+  timeZone: string;
+  /** Every invoice of this GSTIN made in the period, cancelled ones included. */
+  invoices: Gstr1Invoice[];
+  /** Every credit note (return) of this GSTIN's sales made in the period. */
+  returns: Gstr1Return[];
+  /** Invoices made in the period with no GSTIN recorded (left out; reported as a problem). */
+  invoicesWithoutGstin: number;
+  /**
+   * B2B invoices and CDNR credit notes already furnished in IFF (a quarterly filer's first two
+   * months): left out of B2B and CDNR, still counted in the HSN, nil and document summaries.
+   */
+  furnished?: { invoiceNos: ReadonlySet<string>; returnNos: ReadonlySet<string> };
+};
+
 
 /** dd-mm-yyyy in `timeZone`, the date format GST returns use. */
 function gstDate(at: Date, timeZone: string) {
@@ -151,18 +176,60 @@ function hsnJson({ num, hsn_sc, desc, uqc, qty, rt, txval, iamt, camt, samt, csa
   return { num, hsn_sc, desc, uqc, qty, rt, txval, iamt, camt, samt, csamt };
 }
 
-export function buildGstr1(input: {
-  gstin: string;
-  /** Filing period as the portal writes it: MMYYYY of the period's (last) month. */
-  fp: string;
-  timeZone: string;
-  /** Every invoice of this GSTIN made in the period, cancelled ones included. */
-  invoices: Gstr1Invoice[];
-  /** Every credit note (return) of this GSTIN's sales made in the period. */
-  returns: Gstr1Return[];
-  /** Invoices made in the period with no GSTIN recorded (left out; reported as a problem). */
-  invoicesWithoutGstin: number;
-}) {
+/** Invoices to registered buyers that IFF would take, oldest first up to IFF_INVOICE_LIMIT; the rest are left for the quarter. */
+export function iffInvoiceSelection(invoices: Gstr1Invoice[]) {
+  const b2b = invoices
+    .filter((inv) => inv.taxpayerType === 'REGULAR' && !inv.cancelled && isB2b(inv))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.invoiceNo.localeCompare(b.invoiceNo));
+  const included: string[] = [];
+  const left: string[] = [];
+  let value = 0;
+  for (const invoice of b2b) {
+    if (left.length === 0 && round2(value + invoice.grandTotal) <= IFF_INVOICE_LIMIT) {
+      value = round2(value + invoice.grandTotal);
+      included.push(invoice.invoiceNo);
+    } else {
+      left.push(invoice.invoiceNo);
+    }
+  }
+  return { included, left, value };
+}
+
+/** CDNR credit notes: those on invoices to registered buyers (all of them go in IFF). */
+export function cdnrReturnNos(returns: Gstr1Return[]) {
+  return returns.filter((ret) => ret.invoice.taxpayerType === 'REGULAR' && isB2b(ret.invoice)).map((ret) => ret.returnNo);
+}
+
+/**
+ * IFF for one month of a quarterly filer: the month's B2B invoices (up to IFF_INVOICE_LIMIT,
+ * oldest first) and CDNR credit notes, in the GSTR-1 layout. Built by buildGstr1 so the two
+ * never differ; the quarter's GSTR-1 then leaves these out (`furnished`).
+ */
+export function buildIff(input: Omit<Gstr1Input, 'furnished'>) {
+  const selection = iffInvoiceSelection(input.invoices);
+  const full = buildGstr1({ ...input, furnished: { invoiceNos: new Set(selection.left), returnNos: new Set() } });
+  const problems: Gstr1Problem[] = full.problems.filter((problem) => problem.message.includes("this business's own GSTIN") || problem.message.includes('no GSTIN recorded'));
+  if (selection.left.length > 0) {
+    problems.push({
+      severity: 'warning',
+      message: `IFF takes at most ₹${IFF_INVOICE_LIMIT.toLocaleString('en-IN')} of B2B invoices a month. ${selection.left.length} invoice(s) over it (${selection.left.join(', ')}) are left for the quarter's GSTR-1.`
+    });
+  }
+  const { b2b, cdnr } = full.json as { b2b?: unknown; cdnr?: unknown };
+  return {
+    json: { gstin: input.gstin, fp: input.fp, version: GSTR1_JSON_VERSION, hash: 'hash', ...(b2b ? { b2b } : {}), ...(cdnr ? { cdnr } : {}) },
+    problems,
+    summary: {
+      b2b: full.summary.b2b,
+      cdnr: full.summary.cdnr,
+      invoiceValue: selection.value,
+      limit: IFF_INVOICE_LIMIT,
+      leftForQuarter: selection.left
+    }
+  };
+}
+
+export function buildGstr1(input: Gstr1Input) {
   const { gstin, timeZone } = input;
   const problems: Gstr1Problem[] = [];
 
@@ -234,8 +301,13 @@ export function buildGstr1(input: {
     b2cs.set(key, row);
   };
 
+  const furnishedInvoice = (invoice: Gstr1Invoice) => input.furnished?.invoiceNos.has(invoice.invoiceNo) ?? false;
+  const furnishedReturn = (ret: Gstr1Return) => input.furnished?.returnNos.has(ret.returnNo) ?? false;
   for (const invoice of reported) {
     if (isB2b(invoice)) {
+      // Nil-rated lines of a B2B invoice go in the nil section, as supplies to registered persons.
+      for (const line of invoice.lines.filter((l) => l.supplyType !== 'TAXABLE')) addLine(invoice, line, line, 1);
+      if (furnishedInvoice(invoice)) continue;
       const ctin = invoice.buyerGstin!;
       const taxableLines = invoice.lines.filter((line) => line.supplyType === 'TAXABLE');
       b2b.set(ctin, [
@@ -250,8 +322,6 @@ export function buildGstr1(input: {
           itms: itemsByRate(taxableLines.map((line) => ({ rate: line.taxRate, ...line })), true)
         }
       ]);
-      // Nil-rated lines of a B2B invoice go in the nil section, as supplies to registered persons.
-      for (const line of invoice.lines.filter((l) => l.supplyType !== 'TAXABLE')) addLine(invoice, line, line, 1);
       continue;
     }
     if (isB2cl(invoice, gstin)) {
@@ -280,6 +350,8 @@ export function buildGstr1(input: {
   const cdnr = new Map<string, CdnrNote[]>();
   for (const ret of reportedReturns) {
     if (isB2b(ret.invoice)) {
+      for (const line of ret.lines.filter((l) => l.saleLine.supplyType !== 'TAXABLE')) addLine(ret.invoice, line.saleLine, line, -1);
+      if (furnishedReturn(ret)) continue;
       const ctin = ret.invoice.buyerGstin!;
       const taxableLines = ret.lines.filter((line) => line.saleLine.supplyType === 'TAXABLE');
       cdnr.set(ctin, [
@@ -295,7 +367,6 @@ export function buildGstr1(input: {
           itms: itemsByRate(taxableLines.map((line) => ({ rate: line.saleLine.taxRate, ...line })), true)
         }
       ]);
-      for (const line of ret.lines.filter((l) => l.saleLine.supplyType !== 'TAXABLE')) addLine(ret.invoice, line.saleLine, line, -1);
       continue;
     }
     if (isB2cl(ret.invoice, gstin)) {

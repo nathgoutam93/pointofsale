@@ -11,6 +11,7 @@ import {
   calendarDateSchema,
   compositionCategorySchema,
   customerScopeSchema,
+  gstFilingFrequencySchema,
   gstinSchema,
   gstStateCodeSchema,
   moneySchema,
@@ -164,6 +165,8 @@ export const businessSettingsSchema = z.object({
   returnWindowDays: z.number().int().nullable(),
   /** Admins may cancel bills only this many days after they are made (on top of the GSTR-1 rule); null: no limit. */
   cancelWithinDays: z.number().int().nullable().default(null),
+  /** How often GSTR-1 is filed: MONTHLY, or QUARTERLY under QRMP (B2B of the quarter's first two months in IFF). */
+  gstFilingFrequency: gstFilingFrequencySchema.default('MONTHLY'),
   /** How each bill's total is rounded. */
   roundOffMode: z.enum(['NONE', 'NEAREST_1', 'NEAREST_050']).default('NONE'),
   /** Admins (and cashiers allowed to) may sell more than the stock count shows. */
@@ -222,6 +225,7 @@ export const businessRoutes = c.router({
       hsnMinDigits: z.union([z.literal(4), z.literal(6)]).optional(),
       returnWindowDays: z.number().int().min(0).max(3650).nullable().optional(),
       cancelWithinDays: z.number().int().min(0).max(3650).nullable().optional(),
+      gstFilingFrequency: gstFilingFrequencySchema.optional(),
       roundOffMode: z.enum(['NONE', 'NEAREST_1', 'NEAREST_050']).optional(),
       allowNegativeStock: z.boolean().optional(),
       scaleBarcode: scaleBarcodeSchema.nullable().optional(),

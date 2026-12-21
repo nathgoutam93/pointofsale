@@ -60,6 +60,7 @@ export function useBusinessSettingsMutations({
           hsnMinDigits: businessForm.hsnMinDigits,
           returnWindowDays,
           cancelWithinDays,
+          gstFilingFrequency: businessForm.gstFilingFrequency,
           roundOffMode: businessForm.roundOffMode,
           allowNegativeStock: businessForm.allowNegativeStock,
           bankDetails,

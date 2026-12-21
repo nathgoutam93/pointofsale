@@ -8,6 +8,9 @@ export type Cancellation = {
   creditNoteInstead: boolean;
   confirmNotFiled: boolean;
   period: string;
+  /** The return the bill is reported in, and its due date (YYYY-MM-DD). */
+  returnName: "GSTR-1" | "IFF";
+  dueDate: string;
   walletPaid: number | string;
   refundable: number | string;
   advanceAllowed: boolean;

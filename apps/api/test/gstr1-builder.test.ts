@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { B2CL_THRESHOLD, buildGstr1, type Gstr1Invoice, type Gstr1Line, type Gstr1Return } from '../src/gst/gstr1';
+import { B2CL_THRESHOLD, buildGstr1, buildIff, IFF_INVOICE_LIMIT, type Gstr1Invoice, type Gstr1Line, type Gstr1Return } from '../src/gst/gstr1';
 import { buildGstr3b } from '../src/gst/gstr3b';
 
 // GST #37: the GSTR-1 rules, on hand-made invoices (no database).
@@ -237,6 +237,55 @@ describe('GSTR-1 for registered buyers', () => {
     const { table31, table32 } = buildGstr3b(build([sale], returns));
     expect(table31.outwardTaxable).toEqual({ txval: 900, iamt: 162, camt: 0, samt: 0, csamt: 0 });
     expect(table32.unregistered).toEqual([]);
+  });
+});
+
+describe('IFF (quarterly filers)', () => {
+  const BUYER = '27AAACR5055K1Z5';
+  const iffOf = (invoices: Gstr1Invoice[], returns: Gstr1Return[] = []) =>
+    buildIff({ gstin: GSTIN, fp: '102026', timeZone: 'Asia/Kolkata', invoices, returns, invoicesWithoutGstin: 0 });
+
+  it('holds only B2B invoices and their credit notes, laid out as in GSTR-1', () => {
+    const b2b = invoice({ buyerGstin: BUYER, lines: [line({ qty: 2, taxable: 200, cgst: 18, sgst: 18 })] });
+    const counter = invoice();
+    const note: Gstr1Return = { returnNo: 'MAINR/2627/00009', documentSeries: 'MAINR', createdAt: at(9), totalAmount: 118, invoice: b2b, lines: [{ saleLine: b2b.lines[0], qty: 1, taxable: 100, cgst: 9, sgst: 9, igst: 0 }] };
+    const counterNote: Gstr1Return = { ...note, returnNo: 'MAINR/2627/00010', invoice: counter, lines: [{ saleLine: counter.lines[0], qty: 1, taxable: 100, cgst: 9, sgst: 9, igst: 0 }] };
+    const gstr1 = build([b2b, counter], [note, counterNote]).json;
+    const iff = iffOf([b2b, counter], [note, counterNote]);
+    expect(Object.keys(iff.json).sort()).toEqual(['b2b', 'cdnr', 'fp', 'gstin', 'hash', 'version']);
+    expect(iff.json.b2b).toEqual(gstr1.b2b);
+    expect(iff.json.cdnr).toEqual(gstr1.cdnr);
+    expect(iff.summary).toMatchObject({ invoiceValue: 236, limit: IFF_INVOICE_LIMIT, leftForQuarter: [] });
+    expect(iff.problems).toEqual([]);
+  });
+
+  it('takes ₹50 lakh of invoices a month, oldest first, and leaves the rest for the quarter', () => {
+    const big = (day: number) => invoice({ buyerGstin: BUYER, createdAt: at(day), lines: [line({ taxable: 2_000_000, cgst: 0, sgst: 0 })] });
+    const [first, second, third] = [big(3), big(4), big(5)];
+    const iff = iffOf([third, first, second]);
+    expect(iff.summary.b2b.map((row) => row.inum)).toEqual([first.invoiceNo, second.invoiceNo]);
+    expect(iff.summary).toMatchObject({ invoiceValue: 4_000_000, leftForQuarter: [third.invoiceNo] });
+    expect(iff.problems).toEqual([{ severity: 'warning', message: expect.stringContaining(`left for the quarter's GSTR-1`) }]);
+  });
+
+  it("leaves what IFF held out of the quarter's B2B and CDNR, not its HSN or document summary", () => {
+    const furnished = invoice({ buyerGstin: BUYER });
+    const later = invoice({ buyerGstin: BUYER, createdAt: new Date(Date.UTC(2026, 11, 5, 6)) });
+    const note: Gstr1Return = { returnNo: 'MAINR/2627/00011', documentSeries: 'MAINR', createdAt: at(9), totalAmount: 118, invoice: furnished, lines: [{ saleLine: furnished.lines[0], qty: 1, taxable: 100, cgst: 9, sgst: 9, igst: 0 }] };
+    const quarter = buildGstr1({
+      gstin: GSTIN,
+      fp: '122026',
+      timeZone: 'Asia/Kolkata',
+      invoices: [furnished, later],
+      returns: [note],
+      invoicesWithoutGstin: 0,
+      furnished: { invoiceNos: new Set([furnished.invoiceNo]), returnNos: new Set([note.returnNo]) }
+    });
+    expect(quarter.summary.b2b.map((row) => row.inum)).toEqual([later.invoiceNo]);
+    expect(quarter.json.cdnr).toBeUndefined();
+    expect(quarter.summary.invoices).toBe(2);
+    expect(quarter.json.hsn).toEqual({ hsn_b2b: [expect.objectContaining({ qty: 1, txval: 100 })] });
+    expect(quarter.summary.documents.invoices[0]).toMatchObject({ totnum: 2 });
   });
 });
 

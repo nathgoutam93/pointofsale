@@ -50,6 +50,10 @@ export const paymentModeSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET', 'CREDI
  */
 export const returnRefundModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'WALLET', 'REPLACEMENT']);
 /** Where the money paid on a cancelled bill goes (the part paid from the wallet always goes back there). */
+/** How often GSTR-1 is filed: MONTHLY, or QUARTERLY under QRMP. */
+export const gstFilingFrequencySchema = z.enum(['MONTHLY', 'QUARTERLY']);
+export type GstFilingFrequency = z.infer<typeof gstFilingFrequencySchema>;
+
 export const cancelRefundModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'WALLET']);
 export const invoiceStatusSchema = z.enum(['DRAFT', 'SETTLED', 'PARTIALLY_SETTLED', 'CANCELLED']);
 export const stockTxnTypeSchema = z.enum([

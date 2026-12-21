@@ -204,6 +204,22 @@ export function BusinessSettingsCard({
             </p>
           </div>
           <div>
+            <label className="text-sm text-slate-600" htmlFor="gst-filing-frequency">GSTR-1 filing</label>
+            <select
+              id="gst-filing-frequency"
+              className="field mt-1"
+              value={businessForm.gstFilingFrequency}
+              onChange={(e) => setBusinessForm((prev) => ({ ...prev, gstFilingFrequency: e.target.value as "MONTHLY" | "QUARTERLY" }))}
+            >
+              <option value="MONTHLY">Monthly</option>
+              <option value="QUARTERLY">Quarterly (QRMP scheme)</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-500">
+              Quarterly filers report B2B invoices of a quarter's first two months in IFF (GST screen), and the rest in the
+              quarter's GSTR-1. Applies to every GSTIN of the business.
+            </p>
+          </div>
+          <div>
             <label className="text-sm text-slate-600">Customers</label>
             <select
               className="field mt-1"
