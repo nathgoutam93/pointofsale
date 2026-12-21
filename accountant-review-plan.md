@@ -335,3 +335,15 @@ entries. No deletion job. No manual clearing.
   - Emailed bills: bank details and terms, no QR.
   - Not done: overriding the terms on one bill at checkout (the customer's terms apply).
   - Tests: `paymentDetails.test.ts`, `bank-details.test.ts`, e2e `bank-details.spec.ts`.
+- 2026-12-21: item 5, purchase returns and debit notes:
+  - "Send back" is "Purchase Return" on Purchases, the supplier statement ("Debit note"), stock
+    ledger, activity and tour.
+  - Numbered `{branch}D/{YY}/{count}` (`MAID/26/00001`) per branch and financial year
+    (`DocumentKind.DEBIT_NOTE`, migration `20261221170000_debit_note_series`); purchases have no
+    counter, so the series is per branch. Old `PRT-` numbers kept.
+  - A4 debit note (`debitNoteDocument`), opened from the purchase ("View debit note") and right
+    after saving; printed or saved as PDF from the print dialog. No PDF generator in the app, so
+    "downloadable" means Save as PDF.
+  - Supplier balance: already came down by returns; unchanged.
+  - Tests: GSTR-1 identical before and after two returns, numbering and fields in
+    `suppliers.test.ts`; `debitNote.test.ts`; e2e `suppliers.spec.ts` shows the printed note.

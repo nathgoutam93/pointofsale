@@ -265,7 +265,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
         placement: "top",
       },
       { target: "purchases-save", title: "Save the purchase", body: "It adds the stock and what you owe the supplier.", placement: "top" },
-      { target: "purchases-recent", title: "Recent purchases", body: "Open one to see it, or to send goods back to the supplier.", placement: "top" },
+      { target: "purchases-recent", title: "Recent purchases", body: "Open one to see it, or to make a purchase return and print its debit note.", placement: "top" },
     ],
   },
 

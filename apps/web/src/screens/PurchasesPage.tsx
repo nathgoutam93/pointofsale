@@ -20,7 +20,7 @@ function formatDate(value: string) {
 
 /**
  * Goods received from suppliers at this branch. Saving adds the stock, sets each item's cost to
- * the price paid, and adds the total with GST to what the supplier is owed. Goods can be sent back from a purchase's details.
+ * the price paid, and adds the total with GST to what the supplier is owed. Purchase returns are made from a purchase's details.
  */
 export function PurchasesPage() {
   requireManagementSession();

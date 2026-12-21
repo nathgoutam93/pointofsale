@@ -475,6 +475,13 @@ invoice to a registered buyer is refused after 30 November following that invoic
 year (Section 34(2)). On a fallback counter the other bills are left alone and only cash is
 refunded.
 
+Purchase returns (a purchase's details on Purchases, "Save Purchase Return"): the goods leave
+the branch's stock, the GST comes off input tax credit in GSTR-3B, and the value comes off what
+the supplier is owed (shown as "Debit note" in their statement). Each prints as an A4 debit note
+for the supplier: our name, address and GSTIN, theirs, their invoice number and date, the lines
+with quantity, taxable value, rate and GST, the total and the reason. Save it as PDF from the print
+dialog to email it. Purchase returns stay out of GSTR-1: the supplier reports their credit note.
+
 Getting paid (Settings → "How customers pay you"): the business's bank account (holder, bank,
 number, IFSC, branch, type) and UPI ID, with an optional account per branch in that branch's
 settings (it replaces the business's whole, never field by field). "Print bank details on bills"
@@ -545,6 +552,7 @@ Email (online server: `SMTP_URL` and `MAIL_FROM`; `MAIL_TRANSPORT=log` prints em
 - Receipt fetch by id or invoice
 - Counters per branch (set up by admins in Settings → Branches): each counter runs its own register and cash drawer, so several cashiers can sell in a branch at once
 - GST invoice and credit note numbers per counter: `{branch code}/{counter}/{YY}/{count}`, e.g. `MAI/1/26/00001` and credit notes `MAIR/1/26/00001` (branch codes are exactly 3 letters or digits; the count restarts every April)
+- Debit note numbers per branch for purchase returns: `{branch code}D/{YY}/{count}`, e.g. `MAID/26/00001` (returns made before had `PRT-MAI-000001`, kept as they were)
 
 ## UI Flow
 - If no active session: login screen is shown.

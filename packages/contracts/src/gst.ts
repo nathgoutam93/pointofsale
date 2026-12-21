@@ -308,6 +308,14 @@ export function documentSeries(branchCode: string, counterNumber: number, kind: 
   return `${branchCode}${kind === 'RETURN' ? 'R' : ''}/${counterNumber}`;
 }
 
+/**
+ * A branch's debit note series (purchase returns): the branch code and D, MAID. Purchases belong
+ * to a branch, not a counter, so there is one series per branch: MAID/26/00001.
+ */
+export function debitNoteSeries(branchCode: string) {
+  return `${branchCode}D`;
+}
+
 /** {series}/{YY}/{5 digits}: MAI/1/26/00001, at most 16 characters (MAIR/99/26/99999). */
 export function documentNumber(series: string, fiscalYearStart: number, seq: number) {
   return `${series}/${documentYearCode(fiscalYearStart)}/${String(seq).padStart(DOCUMENT_SEQ_DIGITS, '0')}`;

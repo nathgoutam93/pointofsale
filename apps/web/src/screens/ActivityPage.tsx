@@ -26,7 +26,7 @@ const ACTIONS: Record<string, string> = {
   SUPPLIER_ADDED: "Supplier added",
   SUPPLIER_UPDATED: "Supplier changed",
   SUPPLIER_PAID: "Supplier paid",
-  PURCHASE_RETURNED: "Goods sent back to supplier",
+  PURCHASE_RETURNED: "Purchase return (debit note)",
 };
 
 /** Admins: who changed what (prices, cancellations, returns, staff, settings), newest first. */

@@ -52,15 +52,21 @@ const purchaseSchema = z.object({
   )
 });
 
-/** Goods sent back to a purchase's supplier: a debit note. */
+/** A purchase return: goods sent back to a purchase's supplier, with the debit note it prints as. */
 export const purchaseReturnSchema = z.object({
   id: z.string().uuid(),
+  /** The debit note number (MAID/26/00001); older returns kept theirs (PRT-MAI-000001). */
   returnNo: z.string(),
   purchaseId: z.string().uuid(),
   purchaseNo: z.string(),
   branchId: z.string().uuid(),
   supplierId: z.string().uuid().nullable(),
   supplierName: z.string(),
+  /** From the purchase, for the debit note: the supplier's GSTIN and invoice, and our GSTIN. */
+  supplierGstin: z.string().nullable().default(null),
+  supplierInvoiceNo: z.string().nullable().default(null),
+  supplierInvoiceDate: z.string().nullable().default(null),
+  buyerGstin: z.string().nullable().default(null),
   reason: z.string(),
   taxableTotal: moneySchema,
   cgstTotal: moneySchema,
@@ -77,7 +83,7 @@ export const purchaseReturnSchema = z.object({
       id: z.string().uuid(),
       purchaseLineId: z.string().uuid(),
       itemId: z.string().uuid(),
-      item: z.object({ code: z.string(), name: z.string(), uom: z.string() }),
+      item: z.object({ code: z.string(), name: z.string(), uom: z.string(), hsnCode: z.string().nullable().default(null) }),
       qty: z.number(),
       amount: moneySchema,
       taxRate: z.number(),
@@ -87,6 +93,8 @@ export const purchaseReturnSchema = z.object({
     })
   )
 });
+
+export type PurchaseReturn = z.infer<typeof purchaseReturnSchema>;
 
 /** A purchase with what has gone back of each line, and its returns. */
 const purchaseDetailSchema = purchaseSchema.extend({

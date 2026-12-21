@@ -11,8 +11,8 @@ import { SequenceService } from '../sequences/sequences.service';
 import { StockService } from '../stock/stock.service';
 
 export const purchaseReturnInclude = {
-  purchase: { select: { purchaseNo: true, supplierName: true } },
-  lines: { include: { item: { select: { code: true, name: true, uom: true } } } }
+  purchase: { select: { purchaseNo: true, supplierName: true, supplierGstin: true, supplierInvoiceNo: true, supplierInvoiceDate: true, buyerGstin: true } },
+  lines: { include: { item: { select: { code: true, name: true, uom: true, hsnCode: true } } } }
 } satisfies Prisma.PurchaseReturnInclude;
 
 type PurchaseReturnRow = Prisma.PurchaseReturnGetPayload<{ include: typeof purchaseReturnInclude }>;
@@ -31,6 +31,10 @@ export function purchaseReturnView(row: PurchaseReturnRow) {
     ...rest,
     purchaseNo: purchase.purchaseNo,
     supplierName: purchase.supplierName,
+    supplierGstin: purchase.supplierGstin,
+    supplierInvoiceNo: purchase.supplierInvoiceNo,
+    supplierInvoiceDate: purchase.supplierInvoiceDate,
+    buyerGstin: purchase.buyerGstin,
     taxableTotal: toNumber(row.taxableTotal),
     cgstTotal: toNumber(row.cgstTotal),
     sgstTotal: toNumber(row.sgstTotal),
@@ -50,7 +54,7 @@ export function purchaseReturnView(row: PurchaseReturnRow) {
 }
 
 /**
- * Goods sent back to the supplier of a purchase (a debit note). Each line's value and GST are
+ * Goods sent back to the supplier of a purchase (a purchase return), issued as a debit note. Each line's value and GST are
  * the purchase line's, prorated on the units sent back (returnLineAmounts, as for sales), so
  * sending a line back in steps adds up to it exactly. The goods leave the branch's stock, and
  * what the supplier is owed comes down by the total.
@@ -88,7 +92,7 @@ export class PurchaseReturnsService {
         const bought = toNumber(line.qty);
         const alreadyReturnedQty = round3(line.returnLines.reduce((sum, entry) => sum + toNumber(entry.qty), 0));
         if (alreadyReturnedQty + qty > bought + 1e-9) {
-          throw new BadRequestException(`Only ${round3(bought - alreadyReturnedQty)} of ${line.item.name} can go back: ${bought} were bought, ${alreadyReturnedQty} already sent back`);
+          throw new BadRequestException(`Only ${round3(bought - alreadyReturnedQty)} of ${line.item.name} can go back: ${bought} were bought, ${alreadyReturnedQty} already returned`);
         }
         const alreadyReturned = line.returnLines.map(gstOf).reduce<GstAmounts>(
           (sum, entry) => ({ taxable: round2(sum.taxable + entry.taxable), cgst: round2(sum.cgst + entry.cgst), sgst: round2(sum.sgst + entry.sgst), igst: round2(sum.igst + entry.igst) }),
@@ -98,21 +102,21 @@ export class PurchaseReturnsService {
         return { line, qty, amounts };
       });
 
-      // The goods must be here to send them back: of their batch, for items kept by batch.
+      // The goods must be here to return them: of their batch, for items kept by batch.
       await this.stock.lockItemStock(tx, purchase.branchId, lines.map((entry) => entry.line.itemId));
       for (const entry of lines) {
         const onHand = entry.line.batchId
           ? toNumber((await tx.batchStock.findUnique({ where: { branchId_batchId: { branchId: purchase.branchId, batchId: entry.line.batchId } } }))?.qty)
           : await this.stock.getOnHandForItem(purchase.branchId, entry.line.itemId, tx);
         if (onHand + 1e-9 < entry.qty) {
-          throw new BadRequestException(`Insufficient stock for ${entry.line.item.name}${entry.line.batchId ? ' in its batch' : ''}: ${round3(onHand)} on hand, ${entry.qty} to send back`);
+          throw new BadRequestException(`Insufficient stock for ${entry.line.item.name}${entry.line.batchId ? ' in its batch' : ''}: ${round3(onHand)} on hand, ${entry.qty} to return`);
         }
       }
 
       const user = await tx.user.findUnique({ where: { id: session.userId }, select: { username: true } });
       if (!user) throw new NotFoundException('User not found');
-      const seq = await this.sequences.nextSequence(purchase.branchId, 'purchaseReturn', tx);
-      const returnNo = `${seq.prefix}-${seq.branchCode}-${String(seq.seq).padStart(6, '0')}`;
+      // A debit note number in the branch's series for the financial year (MAID/26/00001).
+      const { number: returnNo } = await this.sequences.nextDebitNoteNumber(tx, purchase.branchId);
       const sum = (pick: (entry: (typeof lines)[number]) => number) => round2(lines.reduce((acc, entry) => acc + pick(entry), 0));
 
       const created = await tx.purchaseReturn.create({
@@ -170,7 +174,7 @@ export class PurchaseReturnsService {
           entityType: 'Purchase',
           entityId: purchaseId,
           branchId: purchase.branchId,
-          summary: `Sent goods worth ${toNumber(created.totalAmount).toFixed(2)} back to ${purchase.supplierName} (${returnNo}, against ${purchase.purchaseNo}): ${input.reason.trim()}`,
+          summary: `Purchase return worth ${toNumber(created.totalAmount).toFixed(2)} to ${purchase.supplierName}, debit note ${returnNo} against ${purchase.purchaseNo}: ${input.reason.trim()}`,
           details: { returnId: created.id, returnNo, totalAmount: toNumber(created.totalAmount) }
         },
         tx

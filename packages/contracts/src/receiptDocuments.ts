@@ -326,6 +326,103 @@ export function returnReceiptDocument(note: {
   };
 }
 
+/** A calendar date (YYYY-MM-DD) as receipts print it: 20-01-2027. */
+const printedCalendarDate = (date: string) => date.slice(0, 10).split('-').reverse().join('-');
+
+/** A line of a debit note: what went back, at the purchase's cost and GST. */
+export type DebitNoteLine = {
+  name: string;
+  hsn: string | null;
+  qty: number;
+  unit: string | null;
+  /** Before tax. */
+  taxable: number;
+  taxRate: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+};
+
+/**
+ * A debit note for goods sent back to a supplier, always an A4 page: our name, address and
+ * GSTIN (the branding and `buyerGstin`); the supplier's name and GSTIN; its number and date; the
+ * supplier's invoice it is against; the lines with quantity, taxable value, rate and tax; the
+ * total and the reason. Amounts are before tax, with the GST added (as the supplier charged it).
+ */
+export function debitNoteDocument(note: {
+  branding: ReceiptBranding;
+  debitNoteNo: string;
+  createdAt: string;
+  /** Our GSTIN on the purchase. */
+  buyerGstin: string | null;
+  supplierName: string;
+  supplierGstin: string | null;
+  supplierInvoiceNo: string | null;
+  /** YYYY-MM-DD. */
+  supplierInvoiceDate: string | null;
+  purchaseNo: string;
+  lines: DebitNoteLine[];
+  reason: string;
+  timeZone?: string;
+}): ReceiptDocument {
+  const items: ReceiptDocumentItem[] = note.lines.map((line) => {
+    const tax = round2(line.cgst + line.sgst + line.igst);
+    const qtyLabel = Number.isInteger(line.qty) ? line.qty.toFixed(0) : line.qty.toFixed(3);
+    return {
+      name: line.name,
+      hsn: line.hsn,
+      qty: line.qty,
+      qtyLabel: line.unit ? `${qtyLabel} ${line.unit}` : qtyLabel,
+      rate: line.qty > 0 ? line.taxable / line.qty : 0,
+      amount: line.taxable,
+      taxRate: line.taxRate,
+      taxAmount: tax,
+      discount: 0,
+      total: round2(line.taxable + tax),
+      taxable: line.taxable,
+    };
+  });
+  const sum = (pick: (line: DebitNoteLine) => number) => round2(note.lines.reduce((total, line) => total + pick(line), 0));
+  const taxable = sum((line) => line.taxable);
+  const cgst = sum((line) => line.cgst);
+  const sgst = sum((line) => line.sgst);
+  const igst = sum((line) => line.igst);
+  return {
+    title: 'DEBIT NOTE',
+    storeName: note.branding.storeName,
+    headerLines: note.branding.headerLines,
+    footerLines: [],
+    legalFields: [],
+    // In pairs on the page: number and date, the supplier and their GSTIN, their invoice and its
+    // date, our purchase and our GSTIN. "Our GSTIN", so it isn't taken for the supplier's.
+    fields: [
+      { label: 'Debit note', value: note.debitNoteNo },
+      { label: 'Date', value: formatReceiptDate(note.createdAt, note.timeZone) },
+      { label: 'Supplier', value: note.supplierName, fullLine: true },
+      { label: 'Supplier GSTIN', value: note.supplierGstin ?? 'Unregistered' },
+      { label: 'Against supplier invoice', value: note.supplierInvoiceNo ?? 'Not recorded' },
+      { label: 'Invoice date', value: note.supplierInvoiceDate ? printedCalendarDate(note.supplierInvoiceDate) : 'Not recorded' },
+      { label: 'Our purchase', value: note.purchaseNo },
+      { label: 'Our GSTIN', value: note.buyerGstin ?? '' },
+      { label: 'Reason', value: note.reason, fullLine: true },
+    ],
+    barcodeValue: null,
+    items,
+    itemsTotal: taxable,
+    orderDiscount: 0,
+    roundOff: 0,
+    taxTotals: [
+      ...(cgst > 0 || sgst > 0 ? [{ label: 'CGST', amount: cgst }, { label: 'SGST', amount: sgst }] : []),
+      ...(igst > 0 ? [{ label: 'IGST', amount: igst }] : []),
+    ],
+    grandTotalLabel: 'TOTAL',
+    grandTotal: round2(taxable + cgst + sgst + igst),
+    payments: [],
+    due: null,
+    legalFooter: [],
+  };
+}
+
 /** A sale line as the API returns it (money as numbers or strings). */
 type InvoiceLine = {
   itemId: string;

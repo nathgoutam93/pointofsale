@@ -64,6 +64,8 @@ export {
   invoiceReceiptItems,
   rateFromAmounts,
   returnReceiptDocument,
+  debitNoteDocument,
+  type DebitNoteLine,
   saleReceiptDocument,
   settingLines,
   splitReturn
@@ -129,6 +131,7 @@ export {
   branchCodeProblem,
   documentNumber,
   documentSeries,
+  debitNoteSeries,
   documentYearCode,
   financialYearCode,
   financialYearLabel,
@@ -209,7 +212,7 @@ export type { CustomerAccount, CustomerReceipt, CustomerReceiptMode } from './co
 export { barcodeSvg, LABEL_LAYOUT_IDS, LABEL_LAYOUTS, labelProblem, labelsHtml, type LabelData, type LabelLayout, type LabelLayoutId, type LabelOptions } from './labels.js';
 export { CASH_IN_REASONS, CASH_OUT_REASONS, cashMovementSchema, EXPENSE_CATEGORIES, expenseSchema } from './contract/expenses.js';
 export { ITEM_IMPORT_COLUMNS, itemImportResultSchema, itemImportRowSchema, type ItemImportField, batchStockSchema, itemGroupDetailSchema, itemGroupSchema, itemSchema, itemWithSaleUomsSchema, lowStockSchema, onHandSchema } from './contract/inventory.js';
-export { purchaseReturnSchema, supplierAccountSchema, supplierPaymentSchema, supplierSchema } from './contract/purchases.js';
+export { purchaseReturnSchema, supplierAccountSchema, supplierPaymentSchema, supplierSchema, type PurchaseReturn } from './contract/purchases.js';
 export type { SupplierAccount } from './contract/purchases.js';
 export { auditEventSchema, reportDetailSchema, salesExportQuerySchema } from './contract/reports.js';
 

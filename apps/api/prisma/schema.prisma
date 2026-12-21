@@ -190,6 +190,7 @@ model Branch {
   returnSeq         Int                @default(0)
   customerSeq       Int                @default(0)
   purchaseSeq       Int                @default(0)
+  /// Numbered purchase returns (PRT-MAI-000001) before they became debit notes; no longer counted.
   purchaseReturnSeq Int                @default(0)
   /// Numbers transfers sent from this branch.
   transferSeq       Int                @default(0)
@@ -255,6 +256,8 @@ model BusinessSettings {
 enum DocumentKind {
   INVOICE
   RETURN
+  /// A purchase return's debit note, numbered per branch.
+  DEBIT_NOTE
 }
 
 /// The last number issued in each GST document series per financial year (start year).
