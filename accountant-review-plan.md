@@ -411,3 +411,13 @@ entries. No deletion job. No manual clearing.
     That needs the same portal test as item 1, on a quarterly test registration.
   - Tests: `iff.test.ts`, IFF and quarter cases in `gstr1-builder.test.ts`, due dates in
     `cancellation.test.ts`, e2e `iff.spec.ts`.
+- 2026-12-22: item 9, activity history:
+  - `GET /audit` takes `from`/`to` (business time zone) and pages by `before` + `beforeId`.
+    Entries made at the same moment no longer skip a page boundary.
+  - Activity screen: "When" defaults to the last 90 days (today and the 89 before). It also offers
+    the last six financial years, custom dates, and all dates. The screen says what it shows and
+    that nothing is deleted.
+  - Nothing deletes or edits `AuditEvent` (checked: no delete or update in the API). Only deleting
+    a whole business removes its log.
+  - Tests: a 91-day-old entry is left out of the default range, found by its day and still stored
+    (`audit.test.ts`); `lastDays` in `period.test.ts`; e2e `activity.spec.ts`.

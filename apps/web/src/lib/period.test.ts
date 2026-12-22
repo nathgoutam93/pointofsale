@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { financialYear, financialYearOf, periodQuery, recentFinancialYears } from "./period";
+import { financialYear, financialYearOf, lastDays, periodQuery, recentFinancialYears } from "./period";
 
 describe("financial years", () => {
   it("run April to March", () => {
@@ -14,5 +14,12 @@ describe("financial years", () => {
   it("leave an open end out of the query", () => {
     expect(periodQuery({ from: "2026-04-01" })).toEqual({ from: "2026-04-01" });
     expect(periodQuery({})).toEqual({});
+  });
+});
+
+describe("the last days", () => {
+  it("count today", () => {
+    expect(lastDays(90, "2026-12-22")).toEqual({ from: "2026-09-24" });
+    expect(lastDays(1, "2026-03-01")).toEqual({ from: "2026-03-01" });
   });
 });

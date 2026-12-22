@@ -1,6 +1,8 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { PeriodPicker } from "../components/PeriodPicker";
 import { api, apiErrorMessage, authHeaders } from "../lib/api";
+import { lastDays, periodLabel, periodQuery, type Period } from "../lib/period";
 
 /** What each kind of entry is called on the screen. */
 const ACTIONS: Record<string, string> = {
@@ -31,24 +33,37 @@ const ACTIONS: Record<string, string> = {
   PURCHASE_RETURNED: "Purchase return (debit note)",
 };
 
-/** Admins: who changed what (prices, cancellations, returns, staff, settings), newest first. */
+/** What the screen opens on; older entries are kept and found by date. */
+const DEFAULT_DAYS = 90;
+
+/**
+ * Admins: who changed what (prices, cancellations, returns, staff, settings), newest first. The
+ * last 90 days by default; nothing is ever deleted (GST Rule 56(8) wants a log of every change),
+ * so older entries are a period choice away.
+ */
 export function ActivityPage() {
   const [action, setAction] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const recent = useMemo(() => ({ label: `Last ${DEFAULT_DAYS} days`, ...lastDays(DEFAULT_DAYS) }), []);
+  const [period, setPeriod] = useState<Period>({ from: recent.from });
 
   const log = useInfiniteQuery({
-    queryKey: ["audit", action],
-    initialPageParam: undefined as string | undefined,
+    queryKey: ["audit", action, period.from ?? "", period.to ?? ""],
+    initialPageParam: null as { before: string; beforeId: string } | null,
     queryFn: async ({ pageParam }) => {
       const res = await api.audit.list({
-        query: { limit: 50, ...(action ? { action } : {}), ...(pageParam ? { before: pageParam } : {}) },
+        query: { limit: 50, ...(action ? { action } : {}), ...periodQuery(period), ...(pageParam ?? {}) },
         extraHeaders: authHeaders(),
       });
       if (res.status !== 200) throw new Error(apiErrorMessage(res.body, "Failed to load the activity"));
       return res.body;
     },
-    getNextPageParam: (lastPage) => (lastPage.length === 50 ? lastPage[lastPage.length - 1].createdAt : undefined),
+    getNextPageParam: (lastPage) => {
+      const last = lastPage[lastPage.length - 1];
+      return lastPage.length === 50 && last ? { before: last.createdAt, beforeId: last.id } : undefined;
+    },
   });
+  const isDefault = period.from === recent.from && !period.to;
   const entries = log.data?.pages.flat() ?? [];
   // Times in the business's time zone, as everywhere else.
   const business = useQuery({
@@ -71,23 +86,35 @@ export function ActivityPage() {
               Who changed prices, cancelled bills, made returns, corrected stock or wallets, and changed staff or settings.
             </p>
           </div>
-          <label className="w-64 text-xs text-slate-600" data-tour="activity-filter">
-            Show
-            <select className="field mt-1" value={action} onChange={(e) => setAction(e.target.value)}>
-              <option value="">Everything</option>
-              {Object.entries(ACTIONS).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-wrap items-start gap-3" data-tour="activity-filter">
+            <label className="w-64 text-xs text-slate-600">
+              Show
+              <select className="field mt-1" value={action} onChange={(e) => setAction(e.target.value)}>
+                <option value="">Everything</option>
+                {Object.entries(ACTIONS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="w-64 text-xs text-slate-600">
+              When
+              <PeriodPicker className="mt-1" label="When" presets={[recent]} value={period} onChange={setPeriod} />
+            </div>
+          </div>
         </div>
+        <p className="text-xs text-slate-500">
+          {isDefault ? `Showing the last ${DEFAULT_DAYS} days. ` : period.from || period.to ? `Showing ${periodLabel(period)}. ` : "Showing every entry. "}
+          Every entry is kept with your books: choose a financial year or dates under When to see older ones.
+        </p>
 
         <div className="card divide-y divide-slate-100" data-tour="activity-log">
           {log.isLoading ? <p className="p-4 text-sm text-slate-500">Loading…</p> : null}
           {log.error ? <p className="p-4 text-sm text-rose-700">{(log.error as Error).message}</p> : null}
-          {!log.isLoading && entries.length === 0 ? <p className="p-4 text-sm text-slate-500">Nothing recorded yet.</p> : null}
+          {!log.isLoading && entries.length === 0 ? (
+            <p className="p-4 text-sm text-slate-500">{isDefault ? `Nothing recorded in the last ${DEFAULT_DAYS} days.` : "Nothing recorded in this period."}</p>
+          ) : null}
           {entries.map((entry) => (
             <div key={entry.id} className="px-4 py-3 text-sm">
               <button type="button" className="flex w-full items-start justify-between gap-3 text-left" onClick={() => setOpen(open === entry.id ? null : entry.id)}>

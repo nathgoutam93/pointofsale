@@ -6,7 +6,7 @@ import {
   billingStatusSchema,
   billingSummarySchema
 } from '../billing.js';
-import { c, calendarDateSchema, compositionCategorySchema, gstinSchema, moneySchema } from './shared.js';
+import { c, calendarDateSchema, compositionCategorySchema, dayRangeQuerySchema, gstinSchema, moneySchema } from './shared.js';
 import { registerCashSchema, registerSessionSchema } from './business.js';
 
 /** GET /exports/sales.csv: the sales register (CSV) for a period; every branch the admin manages when no branch is given. */
@@ -306,10 +306,15 @@ export const auditRoutes = c.router({
   list: {
     method: 'GET',
     path: '/audit',
-    query: z.object({
+    /**
+     * Entries are never deleted (GST Rule 56(8) wants a log of every change, kept with the
+     * books); from/to narrow the list (the Activity screen shows the last 90 days by default).
+     */
+    query: dayRangeQuerySchema.extend({
       action: z.string().max(64).optional(),
-      /** An entry's createdAt: the page after it. */
+      /** The last entry of the page before (its createdAt and id): the page after it. */
       before: z.string().datetime().optional(),
+      beforeId: z.string().uuid().optional(),
       limit: z.coerce.number().int().min(1).max(200).default(50)
     }),
     responses: { 200: z.array(auditEventSchema) }

@@ -38,3 +38,10 @@ export function periodLabel(period: Period) {
   if (period.to) return `Up to ${day(period.to)}`;
   return "All dates";
 }
+
+/** The last `days` days, today included: { from } with an open end. */
+export function lastDays(days: number, today = todayIso()): Period {
+  const [year, month, day] = today.split("-").map(Number);
+  const start = new Date(year, month - 1, day - (days - 1));
+  return { from: todayIso(start) };
+}

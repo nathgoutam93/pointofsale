@@ -14,6 +14,7 @@ export function PeriodPicker({
   allowAll = true,
   className = "",
   label = "Period",
+  presets = [],
 }: {
   value: Period;
   onChange: (period: Period) => void;
@@ -21,11 +22,14 @@ export function PeriodPicker({
   allowAll?: boolean;
   className?: string;
   label?: string;
+  /** Choices before the financial years, such as the last 90 days. */
+  presets?: Array<Period & { label: string }>;
 }) {
   const years = recentFinancialYears();
-  const matching = years.find((year) => year.from === value.from && year.to === value.to);
+  const choices = [...presets.map((preset, index) => ({ ...preset, key: `preset-${index}` })), ...years.map((year) => ({ ...year, key: year.from! }))];
+  const matching = choices.find((entry) => entry.from === value.from && entry.to === value.to);
   const [custom, setCustom] = useState(!matching && Boolean(value.from || value.to));
-  const choice = custom ? CUSTOM : matching ? matching.from! : ALL;
+  const choice = custom ? CUSTOM : matching ? matching.key : ALL;
 
   const choose = (next: string) => {
     if (next === CUSTOM) {
@@ -33,17 +37,17 @@ export function PeriodPicker({
       return;
     }
     setCustom(false);
-    const year = years.find((entry) => entry.from === next);
-    onChange(year ? { from: year.from, to: year.to } : {});
+    const picked = choices.find((entry) => entry.key === next);
+    onChange(picked ? { from: picked.from, to: picked.to } : {});
   };
 
   return (
     <div className={`grid gap-2 ${className}`}>
       <select className="field" aria-label={label} value={choice} onChange={(event) => choose(event.target.value)}>
         {allowAll ? <option value={ALL}>All dates</option> : null}
-        {years.map((year) => (
-          <option key={year.from} value={year.from}>
-            {year.label}
+        {choices.map((entry) => (
+          <option key={entry.key} value={entry.key}>
+            {entry.label}
           </option>
         ))}
         <option value={CUSTOM}>Custom dates…</option>

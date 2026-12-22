@@ -73,4 +73,35 @@ describe('audit log', () => {
     const cashier = await t.cashierWithRegister(admin, ctx.branch.id);
     expect((await t.call('GET', '/audit', cashier.token)).status).toBe(403);
   });
+
+  it('keeps every entry: the last 90 days by default on screen, older ones by date', async () => {
+    const timeZone = (await t.ok('GET', '/business/settings', admin)).timezone;
+    const day = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+    const ctx = await t.branchWithRegister(admin);
+    const old = await t.item(ctx.token, ctx.branch.id, { sellPrice: 100 });
+    const recent = await t.item(ctx.token, ctx.branch.id, { sellPrice: 100 });
+    const [oldEntry] = await entriesFor(old.id);
+    const [recentEntry] = await entriesFor(recent.id);
+    const longAgo = daysAgo(91);
+    await t.db.auditEvent.update({ where: { id: oldEntry.id }, data: { createdAt: longAgo } });
+    await t.db.auditEvent.update({ where: { id: recentEntry.id }, data: { createdAt: daysAgo(89) } });
+
+    // What the Activity screen asks for by default: the last 90 days (today and the 89 before).
+    const last90 = await t.ok('GET', `/audit?action=ITEM_CREATED&limit=200&from=${day(daysAgo(89))}`, admin);
+    const ids = last90.map((entry: { id: string }) => entry.id);
+    expect(ids).toContain(recentEntry.id);
+    expect(ids).not.toContain(oldEntry.id);
+    // Still there: found by its day, or with no dates at all.
+    const thatDay = await t.ok('GET', `/audit?action=ITEM_CREATED&from=${day(daysAgo(91))}&to=${day(daysAgo(91))}`, admin);
+    expect(thatDay.map((entry: { id: string }) => entry.id)).toContain(oldEntry.id);
+    expect(await t.db.auditEvent.count({ where: { id: oldEntry.id } })).toBe(1);
+
+    // Pages split cleanly even when entries share a moment.
+    await t.db.auditEvent.update({ where: { id: recentEntry.id }, data: { createdAt: longAgo } });
+    const range = `from=${day(daysAgo(91))}&to=${day(daysAgo(91))}&action=ITEM_CREATED`;
+    const first = await t.ok('GET', `/audit?${range}&limit=1`, admin);
+    const second = await t.ok('GET', `/audit?${range}&limit=1&before=${encodeURIComponent(first[0].createdAt)}&beforeId=${first[0].id}`, admin);
+    expect([first[0].id, second[0].id].sort()).toEqual([oldEntry.id, recentEntry.id].sort());
+  });
 });

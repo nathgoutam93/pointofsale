@@ -339,7 +339,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
   "/activity": {
     title: "Activity",
     steps: [
-      { target: "activity-filter", title: "Filter the log", body: "Show only one kind of change, like price changes or cancelled bills.", placement: "left" },
+      { target: "activity-filter", title: "Filter the log", body: "Show only one kind of change, like price changes or cancelled bills, and choose when: the last 90 days at first, or any year. Nothing is ever deleted.", placement: "left" },
       { target: "activity-log", title: "Who did what", body: "Every important change, newest first. Open one for the details.", placement: "top" },
     ],
   },
