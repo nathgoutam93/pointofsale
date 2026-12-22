@@ -9,6 +9,7 @@ import { AuditService } from '../common/audit.service';
 import type { SessionUser } from '../common/types';
 import { buildGstr1, buildIff, cdnrReturnNos, iffInvoiceSelection, type Gstr1Invoice, type Gstr1Line } from './gstr1';
 import { buildGstr3b } from './gstr3b';
+import { buildGstr9, type InwardLine, type YearItc } from './gstr9';
 import { buildComposition } from './composition';
 
 const invoiceSelect = {
@@ -303,7 +304,7 @@ export class GstService {
     };
     // Goods sent back in the period take their GST off again (the supplier's credit note).
     const [totals, returned] = await Promise.all([
-      this.prisma.purchase.aggregate({ where, _count: true, _sum: { igstTotal: true, cgstTotal: true, sgstTotal: true } }),
+      this.prisma.purchase.aggregate({ where, _count: true, _sum: { igstTotal: true, cgstTotal: true, sgstTotal: true, totalCost: true } }),
       this.prisma.purchaseReturn.aggregate({
         where: { itcReversed: true, purchase: { buyerGstin: gstin }, createdAt: received },
         _count: true,
@@ -316,8 +317,62 @@ export class GstService {
       purchaseReturns: returned._count,
       igst: net(totals._sum.igstTotal, returned._sum.igstTotal),
       cgst: net(totals._sum.cgstTotal, returned._sum.cgstTotal),
-      sgst: net(totals._sum.sgstTotal, returned._sum.sgstTotal)
+      sgst: net(totals._sum.sgstTotal, returned._sum.sgstTotal),
+      /** For GSTR-9: claimed and reversed apart, and the purchases' taxable value. */
+      year: {
+        purchases: totals._count,
+        taxable: num(totals._sum.totalCost),
+        claimed: { iamt: round2(num(totals._sum.igstTotal)), camt: round2(num(totals._sum.cgstTotal)), samt: round2(num(totals._sum.sgstTotal)) },
+        purchaseReturns: returned._count,
+        reversed: { iamt: round2(num(returned._sum.igstTotal)), camt: round2(num(returned._sum.cgstTotal)), samt: round2(num(returned._sum.sgstTotal)) }
+      } satisfies YearItc,
+      where
     };
+  }
+
+  /**
+   * A GSTR-9 working report for a GSTIN's financial year (April to March): the year's outward
+   * supplies and ITC from the same figures as GSTR-1 and GSTR-3B, the HSN summaries, and each
+   * month for reconciling. Tax paid comes from the GSTR-3Bs as filed.
+   */
+  async gstr9(gstin: string, fy: number) {
+    const from = `${fy}-04`;
+    const to = `${fy + 1}-03`;
+    const { timezone } = await this.settings.ensureBusinessSettings();
+    const now = localDate(new Date(), timezone);
+    if (fy > financialYearStart(now.year, now.month)) throw new BadRequestException('Choose a financial year that has started');
+    const months = monthsBetween(from, to);
+    const [yearPeriod, itc, aggregateTurnover, monthly] = await Promise.all([
+      this.loadPeriod(gstin, from, to),
+      this.purchaseItc(gstin, from, to),
+      this.turnoverForYear(fy),
+      Promise.all(
+        months.map(async (month) => {
+          const [period, monthItc] = await Promise.all([this.loadPeriod(gstin, month, month), this.purchaseItc(gstin, month, month)]);
+          return { month, gstr1: buildGstr1(period), itc: monthItc.year };
+        })
+      )
+    ]);
+    const lines = await this.prisma.purchaseLine.findMany({
+      where: { purchase: itc.where },
+      select: { qty: true, amount: true, taxRate: true, igstAmount: true, cgstAmount: true, sgstAmount: true, item: { select: { name: true, hsnCode: true, uqc: true } } }
+    });
+    const inward: InwardLine[] = lines.map((line) => ({
+      hsnCode: line.item.hsnCode,
+      uqc: line.item.uqc,
+      itemName: line.item.name,
+      taxRate: num(line.taxRate),
+      qty: num(line.qty),
+      taxable: num(line.amount),
+      igst: num(line.igstAmount),
+      cgst: num(line.cgstAmount),
+      sgst: num(line.sgstAmount)
+    }));
+    const built = buildGstr9({ gstin, fy, year: buildGstr1(yearPeriod), months: monthly, itc: itc.year, inward, aggregateTurnover });
+    if (fy === financialYearStart(now.year, now.month)) {
+      built.problems.unshift({ severity: 'warning', message: `The financial year isn't over yet: these are the figures up to today. GSTR-9 is filed after 31 March ${fy + 1}.` });
+    }
+    return { from, to, ...built };
   }
 
   /** CMP-08: a composition taxpayer's quarter. */

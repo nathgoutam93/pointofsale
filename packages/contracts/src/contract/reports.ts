@@ -128,6 +128,9 @@ export const gstFilingSchema = z.object({
   filedAt: z.string().datetime(),
   filedByName: z.string()
 });
+const gstr9TaxRowSchema = z.object({ txval: z.number(), iamt: z.number(), camt: z.number(), samt: z.number() });
+const gstr9ItcRowSchema = z.object({ iamt: z.number(), camt: z.number(), samt: z.number() });
+const gstr9HsnRowSchema = gstr9TaxRowSchema.extend({ hsn_sc: z.string(), desc: z.string(), uqc: z.string(), rt: z.number(), qty: z.number() });
 const compositionTotalsSchema = z.object({ turnover: z.number(), taxBase: z.number(), cgst: z.number(), sgst: z.number() });
 const compositionReturnSchema = z.object({
   gstin: z.string(),
@@ -156,6 +159,37 @@ export const gstRoutes = c.router({
     path: '/gst/gstr4',
     query: z.object({ gstin: gstinSchema, fy: z.coerce.number().int().min(2017).max(2100) }),
     responses: { 200: compositionReturnSchema.extend({ fy: z.number() }) }
+  },
+  /**
+   * A GSTR-9 working report for a GSTIN's financial year: Tables 4 and 5 (outward), 6 and 7
+   * (ITC from purchases, reversed on returns), tax payable, the HSN summaries (17 and 18), and the
+   * year month by month. Not the return: tax paid comes from the GSTR-3Bs filed.
+   */
+  gstr9: {
+    method: 'GET',
+    path: '/gst/gstr9',
+    query: z.object({ gstin: gstinSchema, fy: z.coerce.number().int().min(2017).max(2100) }),
+    responses: {
+      200: z.object({
+        gstin: z.string(),
+        fy: z.number(),
+        from: z.string(),
+        to: z.string(),
+        aggregateTurnover: z.number(),
+        /** Turnover up to ₹2 crore: GSTR-9 is optional. */
+        optional: z.boolean(),
+        table4: z.object({ b2c: gstr9TaxRowSchema, b2b: gstr9TaxRowSchema, creditNotes: gstr9TaxRowSchema, net: gstr9TaxRowSchema }),
+        table5: z.object({ nil: z.number(), exempt: z.number(), nonGst: z.number(), total: z.number(), turnover: z.number() }),
+        table6: z.object({ purchases: z.number().int(), taxable: z.number(), itc: gstr9ItcRowSchema }),
+        table7: z.object({ purchaseReturns: z.number().int(), reversed: gstr9ItcRowSchema }),
+        netItc: gstr9ItcRowSchema,
+        taxPayable: gstr9ItcRowSchema,
+        hsnOutward: z.array(gstr9HsnRowSchema),
+        hsnInward: z.array(gstr9HsnRowSchema),
+        months: z.array(z.object({ month: z.string(), taxable: z.number(), tax: z.number(), creditNotes: z.number(), exempt: z.number(), itc: z.number() })),
+        problems: z.array(z.object({ severity: z.enum(['error', 'warning']), message: z.string() }))
+      })
+    }
   },
   /** GSTR-3B: Tables 3.1 and 3.2 from the sales, Table 4 (input tax credit) from the purchases recorded. */
   gstr3b: {

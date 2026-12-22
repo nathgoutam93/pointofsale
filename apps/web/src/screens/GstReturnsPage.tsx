@@ -6,10 +6,11 @@ import { Gstr1View } from "./gst/Gstr1View";
 import { CompositionView } from "./gst/CompositionView";
 import { Gstr3bView } from "./gst/Gstr3bView";
 import { IffView } from "./gst/IffView";
+import { Gstr9View } from "./gst/Gstr9View";
 import { requireAdmin } from "./route-helpers";
 
 type PeriodKind = "month" | "quarter";
-type ReturnKind = "GSTR1" | "IFF" | "GSTR3B" | "CMP08" | "GSTR4";
+type ReturnKind = "GSTR1" | "IFF" | "GSTR3B" | "GSTR9" | "CMP08" | "GSTR4";
 
 const QUARTERS = [
   { label: "April - June", months: [4, 6] },
@@ -63,7 +64,7 @@ export function GstReturnsPage() {
 
   // CMP-08 is always for a quarter; GSTR-4 for a whole financial year.
   // IFF is for one month.
-  const periodKind: PeriodKind | "year" = returnKind === "CMP08" ? "quarter" : returnKind === "GSTR4" ? "year" : returnKind === "IFF" ? "month" : kind;
+  const periodKind: PeriodKind | "year" = returnKind === "CMP08" ? "quarter" : returnKind === "GSTR4" || returnKind === "GSTR9" ? "year" : returnKind === "IFF" ? "month" : kind;
   const period = useMemo(() => {
     if (periodKind === "year") return { from: `${fyStart}-04`, to: `${fyStart + 1}-03` };
     if (periodKind === "month") return { from: month, to: month };
@@ -88,6 +89,7 @@ export function GstReturnsPage() {
               <option value="GSTR1">GSTR-1 (outward supplies)</option>
               {quarterly ? <option value="IFF">IFF (quarterly B2B)</option> : null}
               <option value="GSTR3B">GSTR-3B (summary)</option>
+              <option value="GSTR9">GSTR-9 (annual, working report)</option>
               <option value="CMP08">CMP-08 (composition, quarterly)</option>
               <option value="GSTR4">GSTR-4 (composition, yearly)</option>
             </select>
@@ -152,6 +154,8 @@ export function GstReturnsPage() {
       {gstin ? (
         returnKind === "GSTR1" ? (
           <Gstr1View gstin={gstin} period={period} />
+        ) : returnKind === "GSTR9" ? (
+          <Gstr9View gstin={gstin} fy={fyStart} />
         ) : returnKind === "IFF" ? (
           <IffView gstin={gstin} month={month} />
         ) : returnKind === "GSTR3B" ? (

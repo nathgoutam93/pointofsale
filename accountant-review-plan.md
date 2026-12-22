@@ -421,3 +421,20 @@ entries. No deletion job. No manual clearing.
     a whole business removes its log.
   - Tests: a 91-day-old entry is left out of the default range, found by its day and still stored
     (`audit.test.ts`); `lastDays` in `period.test.ts`; e2e `activity.spec.ts`.
+- 2026-12-22: item 10, GSTR-9 working report (point 14):
+  - `apps/api/src/gst/gstr9.ts` (`buildGstr9`), served by `GET /gst/gstr9?gstin&fy`. Built from
+    `buildGstr1` for the year and for each month, and the GSTR-3B ITC query, so the figures match
+    the monthly returns.
+  - Table 4: 4A B2C (B2C small net of its credit notes, as GSTR-1 reports it, plus B2C large),
+    4B B2B, 4I credit notes (CDNR and CDNUR), 4N net. Table 5: nil, exempt and non-GST, and
+    turnover (5N). Table 6B: ITC on eligible purchases. 7H: reversed on goods sent back. Table 9:
+    tax payable only. Table 17: outward HSN, B2B and B2C merged. Table 18: purchases by the
+    item's current HSN (purchase lines keep no HSN of their own). Then month by month.
+  - Warnings: optional up to ₹2 crore turnover (all GSTINs); the year isn't over yet; purchased
+    items without HSN. GSTR-1 errors for the year carry over.
+  - Not covered: tax paid, late fee or interest (Tables 9 and 14 paid columns); amendments made
+    on the portal; Table 8 (GSTR-2B against books). The screen says so.
+  - Web: GST screen → "GSTR-9 (annual, working report)", financial year, CSV (all tables in one
+    file) and Print.
+  - Tests: `gstr9.test.ts` (a backdated FY 2025-26 with B2C, B2B, exempt sales, credit notes,
+    a purchase and a return), e2e `gstr9.spec.ts`.

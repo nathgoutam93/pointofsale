@@ -76,6 +76,15 @@ export class GstController {
     return this.gst.cmp08(query.gstin, query.from, query.to);
   }
 
+  @Get('/gst/gstr9')
+  gstr9(
+    @Query(new ZodValidationPipe(appContract.gst.gstr9.query)) query: Parsed<typeof appContract.gst.gstr9.query>,
+    @Headers() headers: RequestHeaders
+  ) {
+    requireAdminSession(headers);
+    return this.gst.gstr9(query.gstin, query.fy);
+  }
+
   @Get('/gst/gstr4')
   gstr4(
     @Query(new ZodValidationPipe(appContract.gst.gstr4.query)) query: Parsed<typeof appContract.gst.gstr4.query>,
