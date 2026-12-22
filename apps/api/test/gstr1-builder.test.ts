@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { B2CL_THRESHOLD, buildGstr1, buildIff, IFF_INVOICE_LIMIT, type Gstr1Invoice, type Gstr1Line, type Gstr1Return } from '../src/gst/gstr1';
 import { buildGstr3b } from '../src/gst/gstr3b';
+import { gstr1OfflineCsvs, offlineDate, offlinePlace, offlineUqc } from '../src/gst/gstr1-offline';
 
 // GST #37: the GSTR-1 rules, on hand-made invoices (no database).
 const GSTIN = '29ABCDE1234F1ZW';
@@ -311,5 +312,52 @@ describe('GSTR-3B builder', () => {
     // With purchases: their tax, by kind.
     const withItc = buildGstr3b(build([intra], []), { purchases: 3, igst: 18, cgst: 4.5, sgst: 4.5 });
     expect(withItc.table4).toEqual({ itcAvailable: { iamt: 18, camt: 4.5, samt: 4.5, csamt: 0 }, purchases: 3, purchaseReturns: 0 });
+  });
+});
+
+// Point 15: the same return as the Offline Tool's CSVs, one per section, from the JSON.
+describe('GSTR-1 Offline Tool CSVs', () => {
+  const rows = (csv: string) => csv.replace(/^\uFEFF/, '').trimEnd().split('\r\n');
+
+  it('spell dates, states and units as the Offline Tool lists them', () => {
+    expect(offlineDate('05-10-2026')).toBe('05-Oct-2026');
+    expect(offlinePlace('27')).toBe('27-Maharashtra');
+    expect(offlinePlace('35')).toBe('35-Andaman & Nicobar Islands');
+    expect(offlineUqc('NOS')).toBe('NOS-NUMBERS');
+    expect(offlineUqc('KGS')).toBe('KGS-KILOGRAMS');
+  });
+
+  it('write every section that has rows, from the same figures as the JSON', () => {
+    const b2b = invoice({ buyerGstin: '27AAAAA0000A1Z5', placeOfSupplyStateCode: '27', createdAt: at(5), lines: [interLine(1000), interLine(200, 5)] });
+    const large = invoice({ placeOfSupplyStateCode: '27', createdAt: at(6), lines: [interLine(150000)] });
+    const counter = invoice({ lines: [line(), line({ itemName: 'Rice', hsnCode: '1006', uqc: 'KGS', supplyType: 'EXEMPT', taxRate: 0, qty: 2, taxable: 80, cgst: 0, sgst: 0 })] });
+    const cancelled = invoice({ cancelled: true });
+    const cdnr: Gstr1Return = { returnNo: 'MAINR/2627/00001', documentSeries: 'MAINR', createdAt: at(9), totalAmount: 1180, invoice: b2b, lines: [{ saleLine: b2b.lines[0], qty: 1, taxable: 1000, cgst: 0, sgst: 0, igst: 180 }] };
+    const cdnur: Gstr1Return = { ...cdnr, returnNo: 'MAINR/2627/00002', totalAmount: 11800, invoice: large, lines: [{ saleLine: large.lines[0], qty: 1, taxable: 10000, cgst: 0, sgst: 0, igst: 1800 }] };
+    const { json } = build([b2b, large, counter, cancelled], [cdnr, cdnur]);
+    const files = Object.fromEntries(gstr1OfflineCsvs(json).map((file) => [file.name, rows(file.csv)]));
+    expect(Object.keys(files)).toEqual(['b2b.csv', 'b2cl.csv', 'b2cs.csv', 'cdnr.csv', 'cdnur.csv', 'exemp.csv', 'hsn(b2b).csv', 'hsn(b2c).csv', 'docs.csv']);
+
+    expect(files['b2b.csv'][0]).toBe('GSTIN/UIN of Recipient,Receiver Name,Invoice Number,Invoice date,Invoice Value,Place Of Supply,Reverse Charge,Applicable % of Tax Rate,Invoice Type,E-Commerce GSTIN,Rate,Taxable Value,Cess Amount');
+    // One row per rate, the invoice's value on each.
+    expect(files['b2b.csv'].slice(1)).toEqual([
+      `27AAAAA0000A1Z5,,${b2b.invoiceNo},05-Oct-2026,1390.00,27-Maharashtra,N,,Regular B2B,,5,200.00,0.00`,
+      `27AAAAA0000A1Z5,,${b2b.invoiceNo},05-Oct-2026,1390.00,27-Maharashtra,N,,Regular B2B,,18,1000.00,0.00`
+    ]);
+    expect(files['b2cl.csv'].slice(1)).toEqual([`${large.invoiceNo},06-Oct-2026,177000.00,27-Maharashtra,,18,150000.00,0.00,`]);
+    expect(files['b2cs.csv'].slice(1)).toEqual(['OE,29-Karnataka,,18,100.00,0.00,']);
+    expect(files['cdnr.csv'].slice(1)).toEqual(['27AAAAA0000A1Z5,,MAINR/2627/00001,09-Oct-2026,C,27-Maharashtra,N,Regular B2B,1180.00,,18,1000.00,0.00']);
+    expect(files['cdnur.csv'].slice(1)).toEqual(['B2CL,MAINR/2627/00002,09-Oct-2026,C,27-Maharashtra,11800.00,,18,10000.00,0.00']);
+    expect(files['exemp.csv'].slice(1)).toEqual(['Intra-State supplies to unregistered persons,0.00,80.00,0.00']);
+    expect(files['hsn(b2c).csv']).toContain('1006,Rice,KGS-KILOGRAMS,2,80.00,0,80.00,0.00,0.00,0.00,0.00');
+    // Total value is taxable value plus tax; the 18% line was credited in full, as in the JSON.
+    expect(files['hsn(b2b).csv'].slice(1)).toEqual(['8517,Phone,NOS-NUMBERS,1,210.00,5,200.00,10.00,0.00,0.00,0.00', '8517,Phone,NOS-NUMBERS,0,0.00,18,0.00,0.00,0.00,0.00,0.00']);
+    // Invoices (the cancelled one counted) and credit notes.
+    expect(files['docs.csv'][0]).toBe('Nature of Document,Sr. No. From,Sr. No. To,Total Number,Cancelled');
+    expect(files['docs.csv'].slice(1)).toEqual([`Invoices for outward supply,${b2b.invoiceNo},${cancelled.invoiceNo},4,1`, 'Credit Note,MAINR/2627/00001,MAINR/2627/00002,2,0']);
+  });
+
+  it('write nothing for an empty period', () => {
+    expect(gstr1OfflineCsvs(build([]).json)).toEqual([]);
   });
 });

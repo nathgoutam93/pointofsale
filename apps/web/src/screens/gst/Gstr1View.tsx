@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gstStateLabel } from "@pos/contracts";
 import { api, apiErrorMessage, authHeaders } from "../../lib/api";
+import { saveAnswer } from "../../lib/download";
 import { downloadJson, Problems, ReportStatus, Table, type GstPeriod } from "./shared";
 
 /** GSTR-1: a preview of every section, what to fix, and the JSON file to upload. */
@@ -21,13 +22,19 @@ export function Gstr1View({ gstin, period }: { gstin: string; period: GstPeriod 
   const download = () => {
     if (data) downloadJson(data.json, `GSTR1_${data.gstin}_${String(data.json.fp ?? "")}.json`);
   };
+  // The same return as one CSV per section, for importing into the GST Offline Tool.
+  const offline = useMutation({
+    mutationFn: () =>
+      saveAnswer(`/gst/gstr1-offline.zip?${new URLSearchParams({ gstin, from: period.from, to: period.to })}`, `GSTR1_offline_${gstin}.zip`),
+  });
 
   return (
     <>
       <div className="card p-5">
         <p className="text-sm text-slate-600">
           Outward supplies. Fix any errors, then download the JSON and upload it on the GST portal. Import it into the GST
-          offline tool first to check it.
+          offline tool first to check it. The Offline Tool CSVs hold the same figures, one file per section, for
+          accountants who prepare the return there.
         </p>
         <div className="mt-3">
           <ReportStatus isFetching={report.isFetching} error={report.error} />
@@ -41,12 +48,16 @@ export function Gstr1View({ gstin, period }: { gstin: string; period: GstPeriod 
             >
               Download GSTR-1 JSON
             </button>
+            <button className="btn-secondary" type="button" onClick={() => offline.mutate()} disabled={errors.length > 0 || offline.isPending}>
+              {offline.isPending ? "Preparing…" : "Offline Tool CSVs (zip)"}
+            </button>
             <p className="text-sm text-slate-600">
               {data.summary.invoices} invoices, {data.summary.cancelledInvoices} cancelled, {data.summary.creditNotes} credit notes
               {errors.length > 0 ? " · fix the errors below to download" : ""}
             </p>
           </div>
         ) : null}
+        {offline.error ? <p className="mt-2 text-sm text-red-600">{offline.error.message}</p> : null}
         <FilingStatus gstin={gstin} period={period} />
       </div>
 

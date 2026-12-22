@@ -565,6 +565,7 @@ Email (online server: `SMTP_URL` and `MAIL_FROM`; `MAIL_TRANSPORT=log` prints em
 - Registers on Reports: sales, purchases, credit notes and debit notes for a financial year (April to March) or any dates up to three years, one row per document with the GST split, the other party's GSTIN and its status; printed, or as CSV (`GET /reports/registers/:kind`, `GET /exports/registers/:kind.csv`, admins)
 - Quarterly (QRMP) GST filers (Settings → GSTR-1 filing): IFF for a quarter's first two months on the GST screen (B2B invoices up to ₹50 lakh a month and their credit notes, in the GSTR-1 layout); once an IFF is marked filed, the quarter's GSTR-1 leaves those out
 - Sales, Credit Notes and Purchases narrow to a financial year or custom dates on the server; searching a bill number reaches every year
+- GSTR-1 as Offline Tool CSVs (b2b, b2cl, b2cs, cdnr, cdnur, exemp, hsn(b2b), hsn(b2c), docs) in a zip beside the JSON, from the same figures, with a READ-ME of the checks
 - GSTR-9 working report on the GST screen: a GSTIN's financial year, Tables 4, 5, 6, 7, 9 (tax payable), 17 and 18, and each month for reconciling; CSV and print. Not the return: tax paid comes from the GSTR-3Bs filed
 - Activity (admins): every change is kept, never deleted (GST Rule 56(8)); the screen opens on the last 90 days, with any financial year or dates a choice away
 - Debit note numbers per branch for purchase returns: `{branch code}D/{YY}/{count}`, e.g. `MAID/26/00001` (returns made before had `PRT-MAI-000001`, kept as they were)

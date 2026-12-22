@@ -438,3 +438,19 @@ entries. No deletion job. No manual clearing.
     file) and Print.
   - Tests: `gstr9.test.ts` (a backdated FY 2025-26 with B2C, B2B, exempt sales, credit notes,
     a purchase and a return), e2e `gstr9.spec.ts`.
+- 2026-12-22: item 10, Offline Tool CSVs (point 15):
+  - `apps/api/src/gst/gstr1-offline.ts` (`gstr1OfflineCsvs`) turns the GSTR-1 JSON into one CSV
+    per section with the Offline Tool template's headings: b2b, b2cl, b2cs, cdnr, cdnur, exemp,
+    hsn(b2b), hsn(b2c), docs. Only sections with rows are written. Built from the JSON, so the
+    two can't disagree.
+  - Formats: dates dd-Mmm-yyyy; place of supply "29-Karnataka" with the tool's spellings
+    ("Jammu & Kashmir", "Lakshdweep", "Andaman & Nicobar Islands"); units "NOS-NUMBERS"; one row
+    per rate; invoice type "Regular B2B"; HSN "Total Value" is taxable value plus tax.
+  - `GET /gst/gstr1-offline.zip?gstin&from&to` (admins): the CSVs and a READ-ME with row counts
+    and the same checks. Web: "Offline Tool CSVs (zip)" beside the JSON button, disabled while
+    there are errors, as the JSON is.
+  - Not verified: import into the current Offline Tool version. Headings, state and UQC names
+    change between versions; test one month before relying on it. Receiver Name is left blank
+    (optional in the tool).
+  - Tests: `gstr1-builder.test.ts` (every section), `gstr1.test.ts` (the zip), e2e
+    `gstr1-offline.spec.ts`.
