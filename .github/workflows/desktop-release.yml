@@ -19,7 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         # Each installer is built on its own OS: Prisma's engines and PostgreSQL are native.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Ubuntu is pinned so the Linux app's native parts don't come to need a newer system.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
