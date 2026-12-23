@@ -1,4 +1,5 @@
 import type { ReceiptDocument } from './receiptLayout.js';
+import { qrSvg } from './paymentDetails.js';
 import type { ReceiptSections } from './receiptTemplate.js';
 
 // A sale or refund laid out on an A4 sheet: a full-page GST invoice from the same document a
@@ -65,8 +66,23 @@ export function a4InvoiceCss(id = 'printable-invoice') {
     #${id} .a4-words { font-style: italic; margin-top: 6px; }
     #${id} .a4-footer { margin-top: 16px; border-top: 1px solid #d1d5db; padding-top: 8px; text-align: center; }
     #${id} .a4-sign { margin-top: 28px; text-align: right; }
+    #${id} .a4-terms { margin-top: 8px; font-weight: 600; }
+    #${id} .a4-pay { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 12px; border: 1px solid #d1d5db; padding: 8px; }
+    #${id} .a4-qr { text-align: center; }
+    #${id} .a4-qr svg { display: block; width: 32mm; height: 32mm; }
     #${id} tr { page-break-inside: avoid; }
   `;
+}
+
+/** The bank account and the "Scan to pay" QR, side by side. */
+function payToHtml(doc: ReceiptDocument) {
+  const payTo = doc.payTo;
+  if (!payTo || (payTo.fields.length === 0 && !payTo.qr)) return '';
+  const fields = payTo.fields.length
+    ? `<div><b>Pay to</b>${payTo.fields.map((field) => `<div><b>${escape(field.label)}:</b> ${escape(field.value)}</div>`).join('')}</div>`
+    : '<div></div>';
+  const qr = payTo.qr ? `<div class="a4-qr">${qrSvg(payTo.qr, 'a4-qr-code', 'UPI payment QR code')}<b>Scan to pay</b></div>` : '';
+  return `<div class="a4-pay">${fields}${qr}</div>`;
 }
 
 /**
@@ -129,6 +145,8 @@ export function a4InvoiceHtml(doc: ReceiptDocument, sections: ReceiptSections, l
       <div class="a4-words">${escape(rupeesInWords(doc.grandTotal))}</div>
       <table class="a4-totals"><tbody>${totals}</tbody></table>
     </div>
+    ${doc.terms ? `<div class="a4-terms">${escape(doc.terms)}</div>` : ''}
+    ${payToHtml(doc)}
     <div class="a4-sign">For ${escape(doc.storeName)}<br /><br /><span class="a4-muted">Authorised signatory</span></div>
     ${
       (sections.footer && doc.footerLines.length) || doc.legalFooter.length

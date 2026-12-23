@@ -119,8 +119,10 @@ describe('purchase returns', () => {
     const supplier = await t.ok('POST', '/suppliers', admin, { name: unique('Return Co'), gstin: THEIRS });
     const before = await t.onHand(admin, ctx.branch.id, itemId);
     // 3 at ₹33.33 + 18%: 99.99, CGST 8.99 + SGST 9.00.
-    const purchase = await buy(supplier.id, 3, 33.33);
+    const purchase = await buy(supplier.id, 3, 33.33, { supplierInvoiceNo: 'RC/1042', supplierInvoiceDate: today });
     expect(await t.onHand(admin, ctx.branch.id, itemId)).toBe(before + 3);
+    // Purchase returns are no outward supply of ours: GSTR-1 stays as it was.
+    const gstr1Before = await t.ok('GET', `/gst/gstr1?gstin=${OURS}&from=${month}&to=${month}`, admin);
     const itcBefore = (await t.ok('GET', `/gst/gstr3b?gstin=${OURS}&from=${month}&to=${month}`, admin)).table4.itcAvailable;
     const lineId = purchase.lines[0].id;
     const sendBack = (qty: number, reason = 'Damaged in transit') => t.call('POST', `/purchases/${purchase.id}/returns`, ctx.token, { lines: [{ purchaseLineId: lineId, qty }], reason });
@@ -128,7 +130,12 @@ describe('purchase returns', () => {
     const first = await sendBack(1);
     expect(first.status).toBe(201);
     expect(first.body).toMatchObject({ purchaseNo: purchase.purchaseNo, supplierName: supplier.name, itcReversed: true, taxableTotal: 33.33, reason: 'Damaged in transit' });
-    expect(first.body.returnNo).toMatch(/^PRT-/);
+    // A debit note in the branch's series, carrying the supplier's invoice and both GSTINs.
+    const series = `${ctx.branch.code}D/`;
+    expect(first.body.returnNo.startsWith(series)).toBe(true);
+    expect(first.body.returnNo).toMatch(/^[A-Z0-9]{3}D\/\d{2}\/\d{5}$/);
+    expect(first.body).toMatchObject({ supplierInvoiceNo: 'RC/1042', supplierInvoiceDate: today, supplierGstin: THEIRS, buyerGstin: OURS });
+    expect(first.body.lines[0]).toMatchObject({ taxRate: 18, item: { hsnCode: null } });
     expect(first.body.totalAmount).toBe(round(first.body.taxableTotal + first.body.taxTotal));
     expect(await t.onHand(admin, ctx.branch.id, itemId)).toBe(before + 2);
 
@@ -140,6 +147,16 @@ describe('purchase returns', () => {
     expect(round(first.body.cgstTotal + rest.cgstTotal)).toBe(Number(purchase.cgstTotal));
     expect((await account(supplier.id)).supplier.balance).toBe(0);
     expect((await sendBack(1)).status).toBe(400);
+    // Numbered one after the other; refused returns use up no number.
+    const seqOf = (no: string) => Number(no.split('/').at(-1));
+    expect(seqOf(rest.returnNo)).toBe(seqOf(first.body.returnNo) + 1);
+    // The supplier's statement calls it a debit note.
+    const statement = (await account(supplier.id)).entries;
+    expect(statement.filter((entry: { kind: string }) => entry.kind === 'RETURN').map((entry: { reference: string }) => entry.reference)).toEqual([
+      `Debit note ${first.body.returnNo} against ${purchase.purchaseNo}`,
+      `Debit note ${rest.returnNo} against ${purchase.purchaseNo}`
+    ]);
+    expect(await t.ok('GET', `/gst/gstr1?gstin=${OURS}&from=${month}&to=${month}`, admin)).toEqual(gstr1Before);
 
     const detail = await t.ok('GET', `/purchases/${purchase.id}`, admin);
     expect(detail.lines[0].returnedQty).toBe(3);

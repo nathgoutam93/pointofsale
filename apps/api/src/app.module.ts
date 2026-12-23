@@ -23,10 +23,12 @@ import { CountersService } from './counters/counters.service';
 import { CustomersController } from './customers/customers.controller';
 import { ExportsController } from './exports/exports.controller';
 import { ExportsService } from './exports/exports.service';
+import { DocumentRegistersService } from './exports/registers';
 import { CrashReportsController } from './crash/crash-reports.controller';
 import { CrashReportsService } from './crash/crash-reports.service';
 import { CustomersService } from './customers/customers.service';
 import { ReceivablesService } from './customers/receivables.service';
+import { CustomerReceiptsService } from './customers/customer-receipts.service';
 import { GstController } from './gst/gst.controller';
 import { GstService } from './gst/gst.service';
 import { ItemsController } from './items/items.controller';
@@ -135,8 +137,10 @@ import { UsersService } from './users/users.service';
     TransfersService,
     CustomersService,
     ExportsService,
+    DocumentRegistersService,
     CrashReportsService,
     ReceivablesService,
+    CustomerReceiptsService,
     BranchesService,
     AccessService,
     UsersService,

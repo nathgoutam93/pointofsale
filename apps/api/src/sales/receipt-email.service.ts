@@ -6,8 +6,7 @@ import {
   resolveReceiptTemplate,
   saleReceiptDocument,
   settingLines,
-  type RenderedReceipt
-} from '@pos/contracts';
+  type RenderedReceipt, invoicePayTo, type InvoicePayTo } from '@pos/contracts';
 import { Mailer } from '../mail/mailer';
 import { PrismaService } from '../prisma.service';
 import { SalesService } from './sales.service';
@@ -25,6 +24,8 @@ function receiptHtml(receipt: RenderedReceipt) {
     .join('');
   return `<!doctype html><html><body style="margin:0;padding:16px;background:#f8fafc"><div style="display:inline-block;padding:16px;background:#fff;border:1px solid #e2e8f0;font-family:Menlo,Consolas,'Courier New',monospace;font-size:13px;line-height:1.3;color:#111827">${lines}</div></body></html>`;
 }
+
+const withoutQr = (payTo: InvoicePayTo | null) => (payTo && payTo.fields.length > 0 ? { ...payTo, upiId: null } : null);
 
 /**
  * Emails a sale's receipt to a customer. Built here from the invoice, with the branch's receipt
@@ -44,9 +45,12 @@ export class ReceiptEmailService {
     const [branch, business, items] = await Promise.all([
       this.prisma.branch.findUniqueOrThrow({
         where: { id: branchId },
-        select: { name: true, receiptHeader: true, receiptFooter: true, invoiceFooter: true, receiptTemplate: true, receiptCss: true, invoiceCss: true }
+        select: { name: true, receiptHeader: true, receiptFooter: true, invoiceFooter: true, receiptTemplate: true, receiptCss: true, invoiceCss: true, bankDetails: true }
       }),
-      this.prisma.businessSettings.findUnique({ where: { id: 'default' }, select: { name: true, timezone: true } }),
+      this.prisma.businessSettings.findUnique({
+        where: { id: 'default' },
+        select: { name: true, timezone: true, bankDetails: true, printBankDetails: true, printPaymentQr: true }
+      }),
       this.prisma.item.findMany({ where: { id: { in: invoice.lines.map((line) => line.itemId) } }, select: { id: true, uom: true } })
     ]);
     const unitById = new Map(items.map((item) => [item.id, item.uom]));
@@ -101,6 +105,9 @@ export class ReceiptEmailService {
       })),
       paidTotal: Number(invoice.paidTotal),
       creditedTotal: Number(invoice.creditedTotal),
+      dueDate: invoice.dueDate?.toISOString() ?? null,
+      // The account lines only: mail apps don't show an SVG QR code.
+      payTo: business ? withoutQr(invoicePayTo(business, branch)) : null,
       timeZone: business?.timezone ?? undefined
     });
     // Emailed as text: an A4 branch's bill in the 80 mm receipt's width.

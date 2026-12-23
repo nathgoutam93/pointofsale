@@ -1,6 +1,7 @@
 // Business settings, branches, counters and registers.
 import { z } from 'zod';
 import { scaleBarcodeSchema } from '../barcodes.js';
+import { bankDetailsSchema } from '../paymentDetails.js';
 import { RECEIPT_CSS_MAX_LENGTH, sanitizeReceiptCss } from '../receiptCss.js';
 import { receiptTemplateSchema } from '../receiptTemplate.js';
 import {
@@ -10,6 +11,7 @@ import {
   calendarDateSchema,
   compositionCategorySchema,
   customerScopeSchema,
+  gstFilingFrequencySchema,
   gstinSchema,
   gstStateCodeSchema,
   moneySchema,
@@ -140,7 +142,9 @@ export const branchSettingsSchema = branchSchema.extend({
   /** The branch's own GSTIN; when empty, the business GSTIN is used if it is for the same state. */
   gstin: z.string().nullable(),
   /** Where the branch is: the place of supply of an over-the-counter sale. */
-  stateCode: z.string().nullable()
+  stateCode: z.string().nullable(),
+  /** The branch's own bank account / UPI ID for its bills; null uses the business's. */
+  bankDetails: bankDetailsSchema.nullable().default(null)
 });
 
 export const businessSettingsSchema = z.object({
@@ -159,12 +163,22 @@ export const businessSettingsSchema = z.object({
   hsnMinDigits: z.number().int(),
   /** Days after a sale cashiers may still make a return (0: same day only); null for no limit. Admins aren't limited. */
   returnWindowDays: z.number().int().nullable(),
+  /** Admins may cancel bills only this many days after they are made (on top of the GSTR-1 rule); null: no limit. */
+  cancelWithinDays: z.number().int().nullable().default(null),
+  /** How often GSTR-1 is filed: MONTHLY, or QUARTERLY under QRMP (B2B of the quarter's first two months in IFF). */
+  gstFilingFrequency: gstFilingFrequencySchema.default('MONTHLY'),
   /** How each bill's total is rounded. */
   roundOffMode: z.enum(['NONE', 'NEAREST_1', 'NEAREST_050']).default('NONE'),
   /** Admins (and cashiers allowed to) may sell more than the stock count shows. */
   allowNegativeStock: z.boolean().default(false),
   /** How the weighing scale's labels are laid out; null without a scale. */
   scaleBarcode: scaleBarcodeSchema.nullable().default(null),
+  /** The account and UPI ID bills ask to be paid into (a branch may have its own). */
+  bankDetails: bankDetailsSchema.nullable().default(null),
+  /** Print the bank account and UPI ID on bills. */
+  printBankDetails: z.boolean().default(false),
+  /** Print a UPI QR for what a bill still owes. */
+  printPaymentQr: z.boolean().default(false),
   /** Registered businesses only: branches with no GSTIN, which can't bill until one is entered or the business turns Unregistered. */
   branchesMissingGstin: z.array(z.object({ id: z.string(), name: z.string() })).default([])
 });
@@ -210,9 +224,14 @@ export const businessRoutes = c.router({
       timezone: timeZoneSchema.optional(),
       hsnMinDigits: z.union([z.literal(4), z.literal(6)]).optional(),
       returnWindowDays: z.number().int().min(0).max(3650).nullable().optional(),
+      cancelWithinDays: z.number().int().min(0).max(3650).nullable().optional(),
+      gstFilingFrequency: gstFilingFrequencySchema.optional(),
       roundOffMode: z.enum(['NONE', 'NEAREST_1', 'NEAREST_050']).optional(),
       allowNegativeStock: z.boolean().optional(),
-      scaleBarcode: scaleBarcodeSchema.nullable().optional()
+      scaleBarcode: scaleBarcodeSchema.nullable().optional(),
+      bankDetails: bankDetailsSchema.nullable().optional(),
+      printBankDetails: z.boolean().optional(),
+      printPaymentQr: z.boolean().optional()
     }),
     responses: { 200: businessSettingsSchema }
   },
@@ -283,7 +302,8 @@ export const branchesRoutes = c.router({
       /** null goes back to the classic layout on the paper the old CSS asked for. */
       receiptTemplate: receiptTemplateSchema.nullable().optional(),
       gstin: gstinSchema.nullable().optional(),
-      stateCode: gstStateCodeSchema.nullable().optional()
+      stateCode: gstStateCodeSchema.nullable().optional(),
+      bankDetails: bankDetailsSchema.nullable().optional()
     }),
     responses: { 200: branchSettingsSchema }
   }

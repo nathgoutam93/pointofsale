@@ -28,6 +28,21 @@ export {
 export type { ReceiptPaper, ReceiptSection, ReceiptSections, ReceiptStyle, ReceiptTemplate } from './receiptTemplate.js';
 export { fitCenter, fitLeft, fitRight, receiptColumns, renderReceipt, tableColumns, wrapText } from './receiptLayout.js';
 export { a4InvoiceCss, a4InvoiceHtml, indianNumberWords, rupeesInWords } from './receiptA4.js';
+export {
+  bankAccountTypeSchema,
+  bankDetailsSchema,
+  IFSC_PATTERN,
+  invoicePayTo,
+  qrModules,
+  qrPath,
+  qrSvg,
+  readBankDetails,
+  UPI_ID_PATTERN,
+  upiPayUrl,
+  type BankAccountType,
+  type BankDetails,
+  type InvoicePayTo
+} from './paymentDetails.js';
 export type { ReceiptDocument, ReceiptDocumentItem, ReceiptField, ReceiptLine, RenderedReceipt } from './receiptLayout.js';
 export { canEncodeCode128, code128Modules, code128Values } from './code128.js';
 export {
@@ -38,12 +53,19 @@ export {
   gstDocumentTitle,
   gstFooterLines,
   gstMetadata,
+  creditTerms,
+  printedBuyerName,
+  UNREGISTERED_BUYER_LABEL,
+  UNREGISTERED_BUYER_NAME,
+  UNREGISTERED_DETAILS_FROM,
   gstTaxAmounts,
   invoiceDue,
   invoiceGstOf,
   invoiceReceiptItems,
   rateFromAmounts,
   returnReceiptDocument,
+  debitNoteDocument,
+  type DebitNoteLine,
   saleReceiptDocument,
   settingLines,
   splitReturn
@@ -109,10 +131,12 @@ export {
   branchCodeProblem,
   documentNumber,
   documentSeries,
+  debitNoteSeries,
   documentYearCode,
   financialYearCode,
   financialYearLabel,
   financialYearStart,
+  creditNoteGstDeadline,
   GST_DOCUMENT_NUMBER_MAX_LENGTH,
   MAX_COUNTERS_PER_BRANCH,
   GST_DOCUMENT_TYPES,
@@ -135,6 +159,8 @@ export type { CompositionCategory, GstDocumentType, GstSupplyType, TaxpayerType 
 export {
   branchSchema,
   calendarDateSchema,
+  gstFilingFrequencySchema,
+  dayRangeQuerySchema,
   CASHIER_PERMISSION_LABELS,
   CASHIER_PERMISSIONS,
   cashierPermissionSchema,
@@ -143,7 +169,7 @@ export {
   moneySchema,
   supplierPaymentModeSchema
 } from './contract/shared.js';
-export type { CashierPermission } from './contract/shared.js';
+export type { CashierPermission, GstFilingFrequency } from './contract/shared.js';
 export {
   branchSettingsSchema,
   businessSettingsSchema,
@@ -175,19 +201,23 @@ export type { Hosting, PosMode } from './contract/auth.js';
 export {
   CREDIT_LIMIT_EXCEEDED,
   customerAccountSchema,
+  customerReceiptModeSchema,
+  openingBalanceSchema,
+  customerReceiptSchema,
   customerSchema,
   customerStatementSchema,
   walletSchema,
   walletTopupModeSchema,
   walletTxnSchema
 } from './contract/customers.js';
-export type { CustomerAccount } from './contract/customers.js';
+export type { CustomerAccount, CustomerReceipt, CustomerReceiptMode } from './contract/customers.js';
 export { barcodeSvg, LABEL_LAYOUT_IDS, LABEL_LAYOUTS, labelProblem, labelsHtml, type LabelData, type LabelLayout, type LabelLayoutId, type LabelOptions } from './labels.js';
 export { CASH_IN_REASONS, CASH_OUT_REASONS, cashMovementSchema, EXPENSE_CATEGORIES, expenseSchema } from './contract/expenses.js';
 export { ITEM_IMPORT_COLUMNS, itemImportResultSchema, itemImportRowSchema, type ItemImportField, batchStockSchema, itemGroupDetailSchema, itemGroupSchema, itemSchema, itemWithSaleUomsSchema, lowStockSchema, onHandSchema } from './contract/inventory.js';
-export { purchaseReturnSchema, supplierAccountSchema, supplierPaymentSchema, supplierSchema } from './contract/purchases.js';
+export { purchaseReturnSchema, supplierAccountSchema, supplierPaymentSchema, supplierSchema, type PurchaseReturn } from './contract/purchases.js';
 export type { SupplierAccount } from './contract/purchases.js';
-export { auditEventSchema, reportDetailSchema, salesExportQuerySchema } from './contract/reports.js';
+export { auditEventSchema, gstFilingSchema, registerKindSchema, registerQuerySchema, registerSchema, reportDetailSchema, salesExportQuerySchema } from './contract/reports.js';
+export type { Register, RegisterKind } from './contract/reports.js';
 
 export const appContract = c.router({
   gst: gstRoutes,

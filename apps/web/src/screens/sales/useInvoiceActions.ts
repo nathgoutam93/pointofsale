@@ -5,10 +5,15 @@ import { getSession } from "../../lib/session";
 import { sendSettlement } from "../../lib/pendingSettlement";
 import { invoiceGstOf } from "../../lib/gstReceipt";
 import { getItemDiscountAmount } from "./salesFormat";
+import { inr } from "../route-helpers";
+import type { CancelInvoicePayload } from "./cancellation";
 import type { PaymentMode, SettledSummary } from "./types";
+
+/** How the money on a cancelled bill went back. */
+export const CANCEL_REFUND_WORDS = { CASH: "refunded in cash", UPI: "refunded by UPI", BANK_TRANSFER: "refunded by bank transfer", WALLET: "kept as an advance" } as const;
 import type { SettlePayment } from "./useSettlePayment";
 
-/** Cancelling an unpaid draft bill, and settling what is owed on a bill. */
+/** Cancelling a bill, and settling what is owed on a bill. */
 export function useInvoiceActions({
   branchId,
   itemUomById,
@@ -32,10 +37,10 @@ export function useInvoiceActions({
   const { setPaymentModalOpen, setPaymentLines, setPaymentAmount } = payment;
 
   const cancelInvoice = useMutation({
-    mutationFn: async ({ invoiceId, reason }: { invoiceId: string; reason: string }) => {
+    mutationFn: async ({ invoiceId, ...body }: CancelInvoicePayload) => {
       const res = await api.sales.cancel({
         params: { id: invoiceId },
-        body: { reason },
+        body,
         extraHeaders: authHeaders(),
       });
       if (res.status !== 200) {
@@ -44,7 +49,14 @@ export function useInvoiceActions({
       return res.body;
     },
     onSuccess: (invoice) => {
-      setMessage(`Cancelled ${invoice.invoiceNo}; its stock is back on hand.`);
+      const refund = Number(invoice.cancelRefundAmount ?? 0);
+      const toWallet = Number(invoice.cancelWalletRestored ?? 0);
+      const money = [
+        toWallet > 0 ? `${inr(toWallet)} back to the wallet` : null,
+        refund > 0 ? `${inr(refund)} ${CANCEL_REFUND_WORDS[invoice.cancelRefundMode ?? "CASH"]}` : null,
+      ].filter(Boolean);
+      setMessage(`Cancelled ${invoice.invoiceNo}; its stock is back on hand${money.length ? `, ${money.join(", ")}` : ""}.`);
+      queryClient.invalidateQueries({ queryKey: ["sales-cancellation", invoice.id] });
       queryClient.invalidateQueries({ queryKey: ["sales-module", branchId] });
       queryClient.invalidateQueries({ queryKey: ["sales-by-id", invoice.id] });
       queryClient.invalidateQueries({ queryKey: ["stock-module", branchId] });
@@ -57,7 +69,7 @@ export function useInvoiceActions({
   const settleInvoice = useMutation({
     mutationFn: async (payload: {
       invoiceId: string;
-      payments: Array<{ mode: PaymentMode; amount: number }>;
+      payments: Array<{ mode: PaymentMode; amount: number; reference?: string }>;
     }) => {
       const userId = getSession()?.userId;
       if (!userId) throw new Error("Sign in before taking payment.");
@@ -145,6 +157,7 @@ export function useInvoiceActions({
       queryClient.invalidateQueries({
         queryKey: ["receipt-list-by-invoice-sales", result.invoice.id],
       });
+      queryClient.invalidateQueries({ queryKey: ["sales-cancellation", result.invoice.id] });
     },
   });
 

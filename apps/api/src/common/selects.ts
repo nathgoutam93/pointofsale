@@ -16,9 +16,14 @@ export const businessSettingsSelect = {
   timezone: true,
   hsnMinDigits: true,
   returnWindowDays: true,
+  cancelWithinDays: true,
+  gstFilingFrequency: true,
   roundOffMode: true,
   allowNegativeStock: true,
-  scaleBarcode: true
+  scaleBarcode: true,
+  bankDetails: true,
+  printBankDetails: true,
+  printPaymentQr: true
 } as const;
 
 export const branchSettingsSelect = {
@@ -35,7 +40,8 @@ export const branchSettingsSelect = {
   receiptCss: true,
   receiptTemplate: true,
   gstin: true,
-  stateCode: true
+  stateCode: true,
+  bankDetails: true
 } as const;
 
 export const saleInvoiceInclude = {

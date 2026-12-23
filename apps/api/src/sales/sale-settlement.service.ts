@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { InvoiceStatus, PaymentMode, Prisma, WalletTxnType } from '@prisma/client';
+import { InvoiceStatus, PaymentMode, Prisma, RefundMode, WalletTxnType } from '@prisma/client';
 import { invoiceDue } from '@pos/contracts';
 import { isFallback } from '../common/mode';
 import type { PaymentInput, SessionUser } from '../common/types';
@@ -91,6 +91,38 @@ export class SaleSettlementService {
     }
     if (walletTotal > pending) {
       throw new BadRequestException('Wallet payment can\'t be more than the amount due');
+    }
+    // Credit notes kept for replacement goods: like the wallet, at most what is due.
+    const creditNotePayments = payments.filter((p) => p.mode === PaymentMode.CREDIT_NOTE);
+    const creditNoteTotal = round2(creditNotePayments.reduce((acc, p) => acc + p.amount, 0));
+    if (round2(walletTotal + creditNoteTotal) > pending) {
+      throw new BadRequestException("A credit note can't pay more than the amount due");
+    }
+    if (creditNoteTotal > 0) {
+      if (isFallback()) throw new BadRequestException("While working offline, credit notes can't be used: take cash or card.");
+      const byNote = new Map<string, number>();
+      for (const p of creditNotePayments) {
+        const number = p.reference?.trim() ?? '';
+        if (!number) throw new BadRequestException('Give the credit note number');
+        byNote.set(number, round2((byNote.get(number) ?? 0) + p.amount));
+      }
+      for (const [returnNo, amount] of byNote) {
+        const note = await tx.returnInvoice.findUnique({
+          where: { returnNo },
+          select: { id: true, refundMode: true, refundAmount: true, saleInvoice: { select: { branchId: true, customerId: true } } }
+        });
+        if (!note) throw new BadRequestException(`No credit note ${returnNo}`);
+        await tx.$queryRaw`SELECT id FROM "ReturnInvoice" WHERE id = ${note.id} FOR UPDATE`;
+        if (note.refundMode !== RefundMode.REPLACEMENT) throw new BadRequestException(`Credit note ${returnNo} wasn't kept for replacement goods`);
+        if (note.saleInvoice.branchId !== invoice.branchId) throw new BadRequestException(`Credit note ${returnNo} is from another branch`);
+        if (note.saleInvoice.customerId !== invoice.customerId) throw new BadRequestException(`Credit note ${returnNo} is another customer's`);
+        // Use it only if enough is left, so two bills can't spend the same credit.
+        const used = await tx.returnInvoice.updateMany({
+          where: { id: note.id, replacementUsed: { lte: new Prisma.Decimal(note.refundAmount).minus(amount) } },
+          data: { replacementUsed: { increment: amount } }
+        });
+        if (used.count === 0) throw new BadRequestException(`Credit note ${returnNo} has less than ${amount.toFixed(2)} left`);
+      }
     }
     if (isFallback() && (walletTotal > 0 || excess > 0)) {
       throw new BadRequestException("While working offline, the wallet can't be used: take cash or card, no more than is due.");

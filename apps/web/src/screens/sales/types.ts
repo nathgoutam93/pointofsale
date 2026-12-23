@@ -5,7 +5,7 @@ import type { SaleListInvoice } from "./useSalesList";
 
 // Shapes used by the Sales screen and its parts.
 
-export type PaymentMode = "CASH" | "CARD" | "UPI" | "WALLET";
+export type PaymentMode = "CASH" | "CARD" | "UPI" | "WALLET" | "CREDIT_NOTE";
 export type PaymentFilter = "ALL" | "PENDING" | "SETTLED";
 
 export type SettledSummary = {

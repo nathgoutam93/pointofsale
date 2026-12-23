@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, authHeaders } from "../../lib/api";
+import { useFallbackStatus } from "../../lib/fallback";
 import { inr, money } from "../route-helpers";
 import { keypadKeyFromEvent, shouldIgnoreDialogKey } from "./keyboard";
 import type { CurrentInvoice, PaymentMode } from "./types";
@@ -30,9 +31,12 @@ export function useSettlePayment({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMode>("CASH");
   const [paymentAmount, setPaymentAmount] = useState("0");
   const [paymentLines, setPaymentLines] = useState<
-    Array<{ mode: PaymentMode; amount: number }>
+    Array<{ mode: PaymentMode; amount: number; reference?: string }>
   >([]);
   const [paymentModalError, setPaymentModalError] = useState("");
+  // A credit note kept for replacement goods pays by its number; checked by the server, so not on a fallback counter.
+  const [creditNoteNo, setCreditNoteNo] = useState("");
+  const creditNoteAllowed = !useFallbackStatus()?.active;
 
   const customerWallet = useQuery({
     queryKey: ["customer-wallet-sales", selectedCustomer?.id],
@@ -54,11 +58,13 @@ export function useSettlePayment({
   const availablePaymentMethods = useMemo<
     Array<{ key: PaymentMode; label: string }>
   >(() => {
+    const creditNote: Array<{ key: PaymentMode; label: string }> = creditNoteAllowed ? [{ key: "CREDIT_NOTE", label: "Credit note" }] : [];
     if (!isRegisteredCustomer) {
       return [
         { key: "CASH", label: "Cash" },
         { key: "CARD", label: "Card" },
         { key: "UPI", label: "UPI" },
+        ...creditNote,
       ];
     }
     return [
@@ -66,8 +72,9 @@ export function useSettlePayment({
       { key: "CARD", label: "Card" },
       { key: "UPI", label: "UPI" },
       { key: "WALLET", label: "Customer Wallet" },
+      ...creditNote,
     ];
-  }, [isRegisteredCustomer]);
+  }, [isRegisteredCustomer, creditNoteAllowed]);
 
   useEffect(() => {
     if (isRegisteredCustomer) return;
@@ -137,6 +144,11 @@ export function useSettlePayment({
   const applyPaymentLine = () => {
     const amount = Number(paymentAmount);
     if (!Number.isFinite(amount) || amount <= 0) return;
+    const reference = paymentMethod === "CREDIT_NOTE" ? creditNoteNo.trim() : "";
+    if (paymentMethod === "CREDIT_NOTE" && !reference) {
+      setPaymentModalError("Enter the credit note's number.");
+      return;
+    }
     if (paymentMethod === "WALLET") {
       if (!isRegisteredCustomer) {
         setPaymentModalError(
@@ -181,7 +193,7 @@ export function useSettlePayment({
         return prev;
       }
 
-      const next = [...withoutCurrent, { mode: paymentMethod, amount }];
+      const next = [...withoutCurrent, reference ? { mode: paymentMethod, amount, reference } : { mode: paymentMethod, amount }];
       const nextPaid = next.reduce((acc, line) => acc + line.amount, 0);
       const nextRemaining = Math.max(0, pendingAmount - nextPaid);
       setPaymentAmount(money(nextRemaining));
@@ -202,6 +214,7 @@ export function useSettlePayment({
     setPaymentAmount(money(pendingAmount));
     setPaymentLines([]);
     setPaymentModalError("");
+    setCreditNoteNo("");
     setPaymentModalOpen(true);
     setMessage("");
   };
@@ -217,6 +230,8 @@ export function useSettlePayment({
     setPaymentLines,
     paymentModalError,
     setPaymentModalError,
+    creditNoteNo,
+    setCreditNoteNo,
     customerWallet,
     availablePaymentMethods,
     totalPaid,
@@ -245,7 +260,7 @@ export function useSettlePaymentKeys({
   payment: SettlePayment;
   settleInvoice: {
     isPending: boolean;
-    mutate: (payload: { invoiceId: string; payments: Array<{ mode: PaymentMode; amount: number }> }) => void;
+    mutate: (payload: { invoiceId: string; payments: Array<{ mode: PaymentMode; amount: number; reference?: string }> }) => void;
   };
   currentInvoice: CurrentInvoice | null;
 }) {

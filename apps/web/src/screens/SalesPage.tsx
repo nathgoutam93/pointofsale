@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoiceDue } from "@pos/contracts";
+import { invoiceDue, UNREGISTERED_BUYER_NAME } from "@pos/contracts";
 import { api, authHeaders } from "../lib/api";
 import { useReceiptPrinting } from "../lib/printing";
 import { ReceiptView } from "../components/ReceiptView";
+import { useCancellation } from "./sales/cancellation";
 import { ReceiptPrintStyles } from "./pos/ReceiptPrintStyles";
 import { EmailReceipt } from "../components/EmailReceipt";
 import { useManagedBranch } from "../lib/branch";
@@ -59,6 +60,8 @@ export function SalesPage() {
     paymentFilter,
     setPaymentFilter,
     linkedCustomerId,
+    period,
+    setPeriod,
     salesPages,
     sales,
   } = useSalesList({ branchId, salesSearch });
@@ -139,7 +142,7 @@ export function SalesPage() {
     settledSummary?.createdBy ?? currentInvoice?.createdBy ?? "";
   const currentSaleCreatorName =
     settledSummary?.createdByName ?? currentInvoice?.createdByName ?? "";
-  const currentCustomerName = currentInvoice?.customerName ?? "Walk-in";
+  const currentCustomerName = currentInvoice?.customerName ?? UNREGISTERED_BUYER_NAME;
   const selectedCustomer = useMemo(() => {
     if (!currentInvoice) return null;
     return (
@@ -194,17 +197,9 @@ export function SalesPage() {
     setMessage,
   });
 
-  // An unpaid draft (one left by a failed checkout, or a credit sale nothing is paid on) can be
-  // cancelled on the day it was made, by admins and cashiers allowed to; its stock goes back.
-  // Later, the way out is a return.
-  const shopDay = (date: Date | string) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: businessSettings.data?.timezone }).format(new Date(date));
-  const canCancelInvoice =
-    can(session, "CANCEL_SALES") &&
-    currentInvoice?.status === "DRAFT" &&
-    Number(currentInvoice?.paidTotal ?? 0) === 0 &&
-    Number(currentInvoice?.creditedTotal ?? 0) === 0 &&
-    shopDay(currentInvoice.createdAt) === shopDay(new Date());
+  // The server says whether this user may cancel the bill now: admins until its month's GSTR-1
+  // is marked filed, cashiers allowed to only unpaid bills on the day. Otherwise, a credit note.
+  const cancellation = useCancellation(currentInvoice?.id, can(session, "CANCEL_SALES") && currentInvoice?.status !== "CANCELLED");
 
   const { cancelInvoice, settleInvoice } = useInvoiceActions({
     branchId,
@@ -282,6 +277,8 @@ export function SalesPage() {
               linkedCustomerId={linkedCustomerId}
               linkedCustomer={linkedCustomer}
               hasNextPage={salesPages.hasNextPage}
+              period={period}
+              setPeriod={setPeriod}
             />
 
             <SalesList
@@ -332,9 +329,8 @@ export function SalesPage() {
         <InvoiceToolbar
           title={settledSummary?.invoiceNo ?? currentInvoice?.invoiceNo ?? "No invoice selected"}
           currentInvoice={currentInvoice}
-          canCancelInvoice={canCancelInvoice}
+          cancellation={cancellation.data}
           cancelInvoice={cancelInvoice}
-          setMessage={setMessage}
           printing={receiptPrinting.busy}
           onPrint={() =>
             void receiptPrinting.print(receiptStyle)

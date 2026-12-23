@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { BankDetailsFields } from "./BankDetailsFields";
 import { BRANCH_CODE_LENGTH, GST_STATES, gstinProblem, gstStateLabel, isGstStateCode } from "@pos/contracts";
 import { uploadSrc } from "../../lib/api";
 import type { SettingsForm } from "./settingsForms";
@@ -114,6 +115,15 @@ export function BranchDetailsCard({
               Each state the business sells from has its own GSTIN. A branch without one uses the business GSTIN when that
               is for the branch's state. The state is the place of supply of counter sales.
             </p>
+          </div>
+
+          <div className="rounded-md border border-slate-200 p-3">
+            <p className="text-sm font-semibold text-slate-700">This branch's own bank account (optional)</p>
+            <p className="mb-3 mt-1 text-xs text-slate-500">
+              Leave empty to print the business's. When set, it replaces the business's account and UPI ID on this
+              branch's bills. Whether they print is set in Business Settings.
+            </p>
+            <BankDetailsFields value={form.bank} onChange={(bank) => setForm((prev) => ({ ...prev, bank }))} />
           </div>
 
           <div>

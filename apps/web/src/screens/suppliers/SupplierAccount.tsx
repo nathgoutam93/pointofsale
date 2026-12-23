@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, authHeaders } from "../../lib/api";
 import { inr } from "../route-helpers";
 
-const KIND_LABELS = { PURCHASE: "Purchase", RETURN: "Sent back", PAYMENT: "Payment" } as const;
+const KIND_LABELS = { PURCHASE: "Purchase", RETURN: "Debit note", PAYMENT: "Payment" } as const;
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "2-digit" });

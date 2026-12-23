@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import {
   c,
+  cancelRefundModeSchema,
   compositionCategorySchema,
   discountScopeSchema,
   discountTypeSchema,
@@ -11,6 +12,7 @@ import {
   gstSupplyTypeSchema,
   invoiceStatusSchema,
   moneySchema,
+  dayRangeQuerySchema,
   pageQuerySchema,
   paymentModeSchema,
   queryBooleanSchema,
@@ -142,6 +144,11 @@ const saleInvoiceSchema = z.object({
   cancelledAt: z.string().datetime().nullable().optional(),
   cancelledByName: z.string().nullable().optional(),
   cancelReason: z.string().nullable().optional(),
+  /** On a cancelled bill: what went back to the wallet, and what was refunded and how (WALLET: kept as an advance). */
+  cancelWalletRestored: moneySchema.default(0),
+  cancelRefundAmount: moneySchema.default(0),
+  cancelRefundMode: cancelRefundModeSchema.nullable().default(null),
+  cancelRefundReference: z.string().nullable().default(null),
   taxpayerType: taxpayerTypeSchema.default('REGULAR'),
   documentType: gstDocumentTypeSchema.default('TAX_INVOICE'),
   compositionCategory: compositionCategorySchema.nullable().default(null),
@@ -188,8 +195,14 @@ const returnSchema = z.object({
    * on the bill, and only the rest is handed back (refundMode).
    */
   dueAdjusted: moneySchema.default(0),
+  /** Taken off the customer's other unpaid bills (and opening balance), oldest first. */
+  otherBillsAdjusted: moneySchema.default(0),
   refundAmount: moneySchema.default(0),
   refundMode: returnRefundModeSchema,
+  /** UPI or bank reference of what was handed back. */
+  refundReference: z.string().nullable().optional(),
+  /** REPLACEMENT: how much of refundAmount later bills have used. */
+  replacementUsed: moneySchema.default(0),
   /** Why the goods came back; who made the return. Null on older returns. */
   reason: z.string().nullable().optional(),
   createdByName: z.string().nullable().optional(),
@@ -204,13 +217,24 @@ const returnListItemSchema = returnSchema.extend({
 
 const returnDetailSchema = returnSchema.extend({
   saleInvoiceNo: z.string(),
+  /** The original invoice's date, and its GST facts as recorded then (for the printed credit note). */
+  saleInvoiceDate: z.string().datetime(),
+  documentType: z.enum(['TAX_INVOICE', 'BILL_OF_SUPPLY', 'INVOICE']).optional(),
+  sellerGstin: z.string().nullable().optional(),
+  sellerStateCode: z.string().nullable().optional(),
+  placeOfSupplyStateCode: z.string().nullable().optional(),
+  buyerGstin: z.string().nullable().optional(),
+  buyerAddress: z.string().nullable().optional(),
   customerName: z.string(),
+  /** What the note took off the customer's other unpaid bills (invoiceNo "Opening balance" for that). */
+  otherBills: z.array(z.object({ invoiceNo: z.string(), amount: moneySchema })).default([]),
   lines: z.array(
     z.object({
       id: z.string().uuid(),
       saleLineId: z.string().uuid(),
       itemId: z.string().uuid(),
       itemName: z.string(),
+      hsnCode: z.string().nullable().optional(),
       qty: z.number().positive(),
       amount: moneySchema,
       ...returnLineGstShape
@@ -223,6 +247,8 @@ const saleCreateBodySchema = z.object({
   customerId: z.string().uuid(),
   walkInCustomerName: z.string().trim().optional().nullable(),
   walkInCustomerPhone: z.string().trim().optional().nullable(),
+  /** An unregistered buyer's address: needed on a tax invoice of ₹50,000 or more (Rule 46). */
+  walkInCustomerAddress: z.string().trim().max(300).optional().nullable(),
   lines: z.array(saleLineInput).min(1),
   discounts: z.array(discountInputSchema).default([]),
   /** Where the goods go, when shipped to another state. Defaults to the branch's state (sold over the counter). */
@@ -242,6 +268,10 @@ const paymentInputSchema = z
   .refine((payment) => payment.tendered === undefined || (payment.mode === 'CASH' && payment.tendered >= payment.amount), {
     message: 'Cash tendered is for cash payments, and at least the amount paid',
     path: ['tendered']
+  })
+  .refine((payment) => payment.mode !== 'CREDIT_NOTE' || !!payment.reference?.trim(), {
+    message: 'Give the credit note number',
+    path: ['reference']
   });
 
 export const salesRoutes = c.router({
@@ -273,22 +303,58 @@ export const salesRoutes = c.router({
     responses: { 200: z.object({ invoice: saleInvoiceWithLinesSchema, receipt: receiptSchema }) }
   },
   /**
-   * Admins, and cashiers allowed to: cancel an unpaid DRAFT invoice on the day it was made and
-   * put its stock back. Later, the way out is a return (credit note).
+   * Whether this user may cancel the bill now (cancellationCheck), and the money on it: what was
+   * paid from the wallet (goes back there) and what is to be refunded or kept as an advance.
+   */
+  cancellation: {
+    method: 'GET',
+    path: '/sales/:id/cancellation',
+    responses: {
+      200: z.object({
+        allowed: z.boolean(),
+        reason: z.string().nullable(),
+        /** Offer a credit note instead. */
+        creditNoteInstead: z.boolean(),
+        /** Past the return's due date: the admin confirms it isn't filed yet. */
+        confirmNotFiled: z.boolean(),
+        /** YYYY-MM of the bill. */
+        period: z.string(),
+        /** The return the bill is reported in (IFF: a quarterly filer's B2B bill of the quarter's first two months), and its due date. */
+        returnName: z.enum(['GSTR-1', 'IFF']).default('GSTR-1'),
+        dueDate: z.string().default(''),
+        walletPaid: moneySchema,
+        /** Paid in cash, card or UPI: refunded or kept as an advance (refundMode). */
+        refundable: moneySchema,
+        /** A customer on file, who can keep it as an advance. */
+        advanceAllowed: z.boolean()
+      })
+    }
+  },
+  /**
+   * Cancel a bill: it keeps its number with status CANCELLED, its stock goes back, and what was
+   * paid goes back (wallet payments to the wallet; the rest by refundMode). Cashiers allowed to
+   * cancel: unpaid bills on the day they were made. Admins: until the month's GSTR-1 is marked
+   * filed (confirming `gstr1NotFiled` once it is due); after that, a credit note.
    */
   cancel: {
     method: 'POST',
     path: '/sales/:id/cancel',
-    body: z.object({ reason: z.string().trim().min(3, 'Say why the bill is cancelled').max(200) }),
+    body: z.object({
+      reason: z.string().trim().min(3, 'Say why the bill is cancelled').max(200),
+      refundMode: cancelRefundModeSchema.optional(),
+      /** UPI or bank transfer: its reference (UTR). */
+      refundReference: z.string().trim().max(64).optional(),
+      gstr1NotFiled: z.boolean().optional()
+    }),
     responses: { 200: saleInvoiceWithLinesSchema }
   },
   list: {
     method: 'GET',
     path: '/sales',
     /** A page of the branch's bills, newest first, matching the filters. */
-    query: pageQuerySchema.extend({
+    query: pageQuerySchema.merge(dayRangeQuerySchema).extend({
       branchId: z.string().uuid(),
-      /** In the bill number, customer's name or phone, or who made it. */
+      /** In the bill number, customer's name or phone, or who made it. Any year, unless from/to narrow it. */
       search: z.string().trim().max(100).optional(),
       status: invoiceStatusSchema.optional(),
       /** true: only bills with money still owed; false: only those without. */
@@ -321,6 +387,7 @@ export const salesRoutes = c.router({
         .min(1)
         .superRefine(uniqueBy((line) => line.saleLineId, 'Sale line is listed more than once')),
       refundMode: returnRefundModeSchema,
+      refundReference: z.preprocess((value) => (typeof value === 'string' && !value.trim() ? undefined : value), z.string().trim().max(100).optional()),
       /** Why the goods came back (damaged, wrong size...). */
       reason: z.string().trim().min(3, 'Say why the goods came back').max(200)
     }),
@@ -347,7 +414,7 @@ export const returnsRoutes = c.router({
     method: 'GET',
     path: '/returns',
     /** A page of the branch's returns, newest first. Default: the open register's branch; admins may name any branch they manage. */
-    query: pageQuerySchema.extend({
+    query: pageQuerySchema.merge(dayRangeQuerySchema).extend({
       branchId: z.string().uuid().optional(),
       /** In the return or bill number, or the customer's name. */
       search: z.string().trim().max(100).optional()

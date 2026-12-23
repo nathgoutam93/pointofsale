@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { bankDetailsFromForm } from "./BankDetailsFields";
 import type { Dispatch, SetStateAction } from "react";
 import { branchCodeProblem } from "@pos/contracts";
 import { api, apiErrorMessage, apiFetch, authHeaders } from "../../lib/api";
@@ -43,7 +44,8 @@ export function useBranchSettingsMutations({
           invoiceCss: emptyToNull(form.invoiceCss),
           receiptCss: emptyToNull(form.receiptCss),
           gstin: emptyToNull(form.gstin.trim().toUpperCase()),
-          stateCode: emptyToNull(form.stateCode)
+          stateCode: emptyToNull(form.stateCode),
+          bankDetails: bankDetailsFromForm(form.bank)
         },
         extraHeaders: authHeaders()
       });

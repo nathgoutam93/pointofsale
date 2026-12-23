@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { UNREGISTERED_BUYER_NAME } from '@pos/contracts';
 import { CustomerScope, PaymentMode, Prisma, WalletTxnType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { round2, toNumber } from '../common/numbers';
@@ -46,7 +47,7 @@ export class CustomersService {
         data: {
           branchId,
           code: `CUST-${seq.branchCode}-${String(seq.seq).padStart(6, '0')}`,
-          name: 'Walk In Customer',
+          name: UNREGISTERED_BUYER_NAME,
           isWalkIn: true
         }
       });
@@ -118,10 +119,28 @@ export class CustomersService {
     return (await this.prisma.customer.findMany({ where, orderBy: { createdAt: 'desc' } })).map(customerView);
   }
 
+  /**
+   * Refuses a buyer GSTIN that is one of the business's own (the business's or a branch's): the
+   * GST portal rejects a GSTR-1 with a B2B invoice to the seller itself.
+   */
+  async assertNotOwnGstin(gstin: string | null | undefined, tx?: Prisma.TransactionClient) {
+    if (!gstin) return;
+    const client = tx ?? this.prisma;
+    const wanted = gstin.trim().toUpperCase();
+    const [business, branch] = await Promise.all([
+      client.businessSettings.findUnique({ where: { id: 'default' }, select: { gstNumber: true } }),
+      client.branch.findFirst({ where: { gstin: { equals: wanted, mode: 'insensitive' } }, select: { id: true } })
+    ]);
+    if (branch || business?.gstNumber?.trim().toUpperCase() === wanted) {
+      throw new BadRequestException(`${wanted} is this business's own GSTIN; a customer's GSTIN must be the buyer's`);
+    }
+  }
+
   async createCustomer(branchId: string, name: string, phone?: string, buyer: BuyerFields & CreditFields = {}) {
     const normalizedPhone = phone?.trim() || null;
     return this.prisma.$transaction(async (tx) => {
       const scope = await this.settings.getCustomerScope(tx);
+      await this.assertNotOwnGstin(buyer.gstin, tx);
       await this.assertPhoneFree(normalizedPhone, branchId, scope, undefined, tx);
       // Working offline (fallback counter): a code of its own until the server gives it one
       // (see OFFLINE_CUSTOMER_CODE), since the server may be numbering customers meanwhile.
@@ -188,6 +207,7 @@ export class CustomersService {
       throw new BadRequestException('Customer name is required');
     }
     await this.assertPhoneFree(updates.phone, customer.branchId, scope, customer.id);
+    await this.assertNotOwnGstin(updates.gstin);
 
     return customerView(await this.prisma.customer.update({
       where: { id: customerId },

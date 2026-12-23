@@ -3,13 +3,15 @@ import { appContract } from '@pos/contracts';
 import { AuditService } from '../common/audit.service';
 import { requireAdminSession, RequestHeaders } from '../common/request-session';
 import { PrismaService } from '../prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { type Parsed, ZodValidationPipe } from '../validation/zod-validation.pipe';
 
 @Controller()
 export class AuditController {
   constructor(
     private readonly audit: AuditService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService
   ) {}
 
   /** Admins: the log for the business and the branches they manage, newest first. */
@@ -23,8 +25,10 @@ export class AuditController {
     return this.audit.list({
       branchIds: accesses.map((access) => access.branchId),
       action: query.action,
-      before: query.before ? new Date(query.before) : undefined,
-      limit: query.limit
+      before: query.before,
+      beforeId: query.beforeId,
+      limit: query.limit,
+      ...(await this.settings.dayRange(query))
     });
   }
 }

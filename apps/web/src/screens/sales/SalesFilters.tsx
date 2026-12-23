@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { BranchPicker } from "../../components/BranchPicker";
+import { PeriodPicker } from "../../components/PeriodPicker";
+import type { Period } from "../../lib/period";
 import type { PaymentFilter } from "./types";
 
 // Every status, not just those on the loaded page: the filter runs on the server.
@@ -20,6 +22,8 @@ export function SalesFilters({
   linkedCustomerId,
   linkedCustomer,
   hasNextPage,
+  period,
+  setPeriod,
 }: {
   /** How many of the bills shown still have money owed. */
   pendingCount: number;
@@ -37,6 +41,9 @@ export function SalesFilters({
   linkedCustomer: { name: string } | null;
   /** Whether older bills are still to load. */
   hasNextPage: boolean;
+  /** Which days the list covers. */
+  period: Period;
+  setPeriod: (period: Period) => void;
 }) {
   return (
     <div className="border-b border-slate-200 p-4">
@@ -66,6 +73,7 @@ export function SalesFilters({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
+        <PeriodPicker label="Bills from" value={period} onChange={setPeriod} />
         <div className="grid grid-cols-2 gap-2">
           <select
             className="field"

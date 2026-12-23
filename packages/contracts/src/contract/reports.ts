@@ -6,13 +6,36 @@ import {
   billingStatusSchema,
   billingSummarySchema
 } from '../billing.js';
-import { c, calendarDateSchema, compositionCategorySchema, gstinSchema, moneySchema } from './shared.js';
+import { c, calendarDateSchema, compositionCategorySchema, dayRangeQuerySchema, gstinSchema, moneySchema } from './shared.js';
 import { registerCashSchema, registerSessionSchema } from './business.js';
 
 /** GET /exports/sales.csv: the sales register (CSV) for a period; every branch the admin manages when no branch is given. */
 export const salesExportQuerySchema = z
   .object({ branchId: z.string().uuid().optional(), from: calendarDateSchema, to: calendarDateSchema })
   .refine((query) => query.from <= query.to, { message: 'The start date must be on or before the end date', path: ['to'] });
+
+/** The four registers an accountant keeps. */
+export const registerKindSchema = z.enum(['sales', 'purchases', 'credit-notes', 'debit-notes']);
+export type RegisterKind = z.infer<typeof registerKindSchema>;
+
+/** A register's period and branch: GET /reports/registers/:kind and GET /exports/registers/:kind.csv. At most 3 years. */
+export const registerQuerySchema = salesExportQuerySchema;
+
+const registerCellSchema = z.union([z.string(), z.number(), z.null()]);
+
+/**
+ * A register: one row per document, oldest first, cells in the order of `columns`; `totals`
+ * sums the money columns (cancelled invoices are listed but not counted).
+ */
+export const registerSchema = z.object({
+  kind: registerKindSchema,
+  from: z.string(),
+  to: z.string(),
+  columns: z.array(z.object({ label: z.string(), money: z.boolean().optional() })),
+  rows: z.array(z.array(registerCellSchema)),
+  totals: z.array(registerCellSchema)
+});
+export type Register = z.infer<typeof registerSchema>;
 
 const reportRangeSchema = z.object({
   label: z.string(),
@@ -93,6 +116,21 @@ const gstPeriodQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' }),
   to: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' })
 });
+const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Use YYYY-MM' });
+/** GSTR1, or IFF (a quarterly filer's first or second month). */
+export const gstFilingReturnTypeSchema = z.enum(['GSTR1', 'IFF']);
+/** A month's GSTR-1 or IFF marked filed on the portal. */
+export const gstFilingSchema = z.object({
+  id: z.string().uuid(),
+  gstin: z.string(),
+  returnType: z.string(),
+  period: z.string(),
+  filedAt: z.string().datetime(),
+  filedByName: z.string()
+});
+const gstr9TaxRowSchema = z.object({ txval: z.number(), iamt: z.number(), camt: z.number(), samt: z.number() });
+const gstr9ItcRowSchema = z.object({ iamt: z.number(), camt: z.number(), samt: z.number() });
+const gstr9HsnRowSchema = gstr9TaxRowSchema.extend({ hsn_sc: z.string(), desc: z.string(), uqc: z.string(), rt: z.number(), qty: z.number() });
 const compositionTotalsSchema = z.object({ turnover: z.number(), taxBase: z.number(), cgst: z.number(), sgst: z.number() });
 const compositionReturnSchema = z.object({
   gstin: z.string(),
@@ -122,6 +160,37 @@ export const gstRoutes = c.router({
     query: z.object({ gstin: gstinSchema, fy: z.coerce.number().int().min(2017).max(2100) }),
     responses: { 200: compositionReturnSchema.extend({ fy: z.number() }) }
   },
+  /**
+   * A GSTR-9 working report for a GSTIN's financial year: Tables 4 and 5 (outward), 6 and 7
+   * (ITC from purchases, reversed on returns), tax payable, the HSN summaries (17 and 18), and the
+   * year month by month. Not the return: tax paid comes from the GSTR-3Bs filed.
+   */
+  gstr9: {
+    method: 'GET',
+    path: '/gst/gstr9',
+    query: z.object({ gstin: gstinSchema, fy: z.coerce.number().int().min(2017).max(2100) }),
+    responses: {
+      200: z.object({
+        gstin: z.string(),
+        fy: z.number(),
+        from: z.string(),
+        to: z.string(),
+        aggregateTurnover: z.number(),
+        /** Turnover up to ₹2 crore: GSTR-9 is optional. */
+        optional: z.boolean(),
+        table4: z.object({ b2c: gstr9TaxRowSchema, b2b: gstr9TaxRowSchema, creditNotes: gstr9TaxRowSchema, net: gstr9TaxRowSchema }),
+        table5: z.object({ nil: z.number(), exempt: z.number(), nonGst: z.number(), total: z.number(), turnover: z.number() }),
+        table6: z.object({ purchases: z.number().int(), taxable: z.number(), itc: gstr9ItcRowSchema }),
+        table7: z.object({ purchaseReturns: z.number().int(), reversed: gstr9ItcRowSchema }),
+        netItc: gstr9ItcRowSchema,
+        taxPayable: gstr9ItcRowSchema,
+        hsnOutward: z.array(gstr9HsnRowSchema),
+        hsnInward: z.array(gstr9HsnRowSchema),
+        months: z.array(z.object({ month: z.string(), taxable: z.number(), tax: z.number(), creditNotes: z.number(), exempt: z.number(), itc: z.number() })),
+        problems: z.array(z.object({ severity: z.enum(['error', 'warning']), message: z.string() }))
+      })
+    }
+  },
   /** GSTR-3B: Tables 3.1 and 3.2 from the sales, Table 4 (input tax credit) from the purchases recorded. */
   gstr3b: {
     method: 'GET',
@@ -149,6 +218,53 @@ export const gstRoutes = c.router({
         problems: z.array(z.object({ severity: z.enum(['error', 'warning']), message: z.string() }))
       })
     }
+  },
+  /**
+   * Quarterly (QRMP) filers: the IFF for the quarter's first or second month, the month's B2B
+   * invoices and their credit notes, up to ₹50 lakh of invoices (the rest go in the quarter's GSTR-1).
+   */
+  iff: {
+    method: 'GET',
+    path: '/gst/iff',
+    query: z.object({ gstin: gstinSchema, month: monthSchema }),
+    responses: {
+      200: z.object({
+        gstin: z.string(),
+        month: z.string(),
+        json: z.record(z.unknown()),
+        problems: z.array(z.object({ severity: z.enum(['error', 'warning']), message: z.string() })),
+        summary: z.object({
+          b2b: z.array(z.object({ ctin: z.string(), inum: z.string(), idt: z.string(), pos: z.string(), val: z.number() }).passthrough()),
+          cdnr: z.array(z.object({ ctin: z.string(), nt_num: z.string(), nt_dt: z.string(), pos: z.string(), val: z.number() }).passthrough()),
+          /** Value of the B2B invoices in the file, and the monthly limit. */
+          invoiceValue: z.number(),
+          limit: z.number(),
+          /** B2B invoices over the limit, left for the quarter's GSTR-1. */
+          leftForQuarter: z.array(z.string())
+        })
+      })
+    }
+  },
+  /** The months a GSTIN's GSTR-1 (and IFF) are marked filed, newest first. */
+  filings: {
+    method: 'GET',
+    path: '/gst/filings',
+    query: z.object({ gstin: gstinSchema }),
+    responses: { 200: z.array(gstFilingSchema) }
+  },
+  /** Admins: mark GSTR-1 filed for the months from..to (a quarter marks its three). Its bills can't be cancelled then. */
+  markFiled: {
+    method: 'POST',
+    path: '/gst/filings',
+    body: gstPeriodQuerySchema.extend({ returnType: gstFilingReturnTypeSchema.default('GSTR1') }),
+    responses: { 201: z.array(gstFilingSchema) }
+  },
+  /** Admins: undo a month marked filed by mistake. */
+  unmarkFiled: {
+    method: 'POST',
+    path: '/gst/filings/unmark',
+    body: z.object({ gstin: gstinSchema, period: monthSchema, returnType: gstFilingReturnTypeSchema.default('GSTR1') }),
+    responses: { 200: z.object({ removed: z.boolean() }) }
   },
   gstins: {
     method: 'GET',
@@ -224,10 +340,15 @@ export const auditRoutes = c.router({
   list: {
     method: 'GET',
     path: '/audit',
-    query: z.object({
+    /**
+     * Entries are never deleted (GST Rule 56(8) wants a log of every change, kept with the
+     * books); from/to narrow the list (the Activity screen shows the last 90 days by default).
+     */
+    query: dayRangeQuerySchema.extend({
       action: z.string().max(64).optional(),
-      /** An entry's createdAt: the page after it. */
+      /** The last entry of the page before (its createdAt and id): the page after it. */
       before: z.string().datetime().optional(),
+      beforeId: z.string().uuid().optional(),
       limit: z.coerce.number().int().min(1).max(200).default(50)
     }),
     responses: { 200: z.array(auditEventSchema) }
@@ -264,5 +385,13 @@ export const reportsRoutes = c.router({
       to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Use YYYY-MM-DD' })
     }),
     responses: { 200: reportDetailSchema }
+  },
+  /** Admins: a register (sales, purchases, credit notes or debit notes) for a period, one branch or every branch they manage. */
+  register: {
+    method: 'GET',
+    path: '/reports/registers/:kind',
+    pathParams: z.object({ kind: registerKindSchema }),
+    query: registerQuerySchema,
+    responses: { 200: registerSchema }
   }
 });

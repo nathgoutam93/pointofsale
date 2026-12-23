@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { CREDIT_LIMIT_EXCEEDED, invoiceDue } from '@pos/contracts';
 import { CustomerScope, InvoiceStatus, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { round2, toNumber } from '../common/numbers';
 import type { SessionUser } from '../common/types';
 import { Mailer } from '../mail/mailer';
+import { AuditService } from '../common/audit.service';
 import { localDate, startOfLocalDay } from '../reports/zoned-dates';
 import { SettingsService } from '../settings/settings.service';
 import { CustomersService } from './customers.service';
@@ -24,6 +25,22 @@ const owedSelect = {
 } satisfies Prisma.SaleInvoiceSelect;
 type OwedBill = Prisma.SaleInvoiceGetPayload<{ select: typeof owedSelect }>;
 
+/** What a customer's opening balance looks like as a bill: it is aged from its date and never falls due. */
+export const OPENING_BALANCE_LABEL = 'Opening balance';
+function openingAsBill(opening: { id: string; customerId: string; amount: Prisma.Decimal; paidTotal: Prisma.Decimal; asOf: Date }): OwedBill {
+  return {
+    id: opening.id,
+    invoiceNo: OPENING_BALANCE_LABEL,
+    customerId: opening.customerId,
+    createdAt: opening.asOf,
+    dueDate: null,
+    grandTotal: opening.amount,
+    paidTotal: opening.paidTotal,
+    creditedTotal: new Prisma.Decimal(0)
+  };
+}
+const openingSelect = { id: true, customerId: true, amount: true, paidTotal: true, asOf: true, note: true } satisfies Prisma.CustomerOpeningBalanceSelect;
+
 /** Bills that may still have something owed on them: unpaid (DRAFT) or part paid. */
 const unpaidBills = { status: { in: [InvoiceStatus.DRAFT, InvoiceStatus.PARTIALLY_SETTLED] } } satisfies Prisma.SaleInvoiceWhereInput;
 
@@ -37,6 +54,17 @@ const inr = (amount: number) => `Rs ${amount.toLocaleString('en-IN', { minimumFr
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** An opening balance as the API answers it; asOf as a calendar date in `timeZone`. */
+function openingView(opening: { id: string; amount: Prisma.Decimal; paidTotal: Prisma.Decimal; asOf: Date; note: string | null }, timeZone: string) {
+  return {
+    id: opening.id,
+    amount: toNumber(opening.amount),
+    paid: toNumber(opening.paidTotal),
+    asOf: new Intl.DateTimeFormat('en-CA', { timeZone }).format(opening.asOf),
+    note: opening.note
+  };
+}
 
 /** The calendar date (YYYY-MM-DD) as numbers. */
 function parseDate(date: string) {
@@ -56,7 +84,8 @@ export class ReceivablesService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly customers: CustomersService,
-    private readonly mailer: Mailer
+    private readonly mailer: Mailer,
+    private readonly audit: AuditService
   ) {}
 
   /** When a bill made now falls due: the start of the day `days` days after today, in `timeZone`. */
@@ -72,9 +101,64 @@ export class ReceivablesService {
     return startOfLocalDay(year, month, day, timeZone);
   }
 
+  /** Unpaid bills of `customerId`, with their opening balance (as the oldest bill) if anything is left on it. */
+  private async owedBills(customerId: string, tx?: Prisma.TransactionClient) {
+    const client = tx ?? this.prisma;
+    const [bills, opening] = await Promise.all([
+      client.saleInvoice.findMany({ where: { customerId, ...unpaidBills }, select: owedSelect }),
+      client.customerOpeningBalance.findUnique({ where: { customerId }, select: openingSelect })
+    ]);
+    return opening ? [openingAsBill(opening), ...bills] : bills;
+  }
+
   private async outstanding(customerId: string, tx?: Prisma.TransactionClient) {
-    const bills = await (tx ?? this.prisma).saleInvoice.findMany({ where: { customerId, ...unpaidBills }, select: owedSelect });
+    const bills = await this.owedBills(customerId, tx);
     return round2(bills.reduce((sum, bill) => sum + dueOn(bill), 0) + (await this.owedAtCopy(customerId, tx)));
+  }
+
+  /**
+   * Admins: what the customer owed before the business used this software, as of a date. It
+   * may be changed later, but never below what receipts have already paid off it.
+   */
+  async setOpeningBalance(session: SessionUser, branchId: string, customerId: string, input: { amount: number; asOf: string; note?: string }) {
+    if (session.role !== UserRole.ADMIN) throw new ForbiddenException('Only admins set opening balances');
+    const customer = await this.usableCustomer(branchId, customerId);
+    if (customer.isWalkIn) throw new BadRequestException("The walk-in customer can't have an opening balance");
+    const amount = round2(input.amount);
+    if (!(amount >= 0)) throw new BadRequestException('The opening balance must be 0 or more');
+    const { timezone } = await this.settings.ensureBusinessSettings();
+    const { year, month, day } = parseDate(input.asOf);
+    const asOf = startOfLocalDay(year, month, day, timezone);
+    if (asOf > new Date()) throw new BadRequestException("The opening balance's date can't be in the future");
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
+      const existing = await tx.customerOpeningBalance.findUnique({ where: { customerId } });
+      const paid = toNumber(existing?.paidTotal);
+      if (amount < paid - 0.005) {
+        throw new BadRequestException(`Receipts have already paid ${inr(paid)} of it, so it can't be less than that`);
+      }
+      const user = await tx.user.findUnique({ where: { id: session.userId }, select: { username: true } });
+      if (!user) throw new NotFoundException('User not found');
+      const note = input.note?.trim() || null;
+      const saved = await tx.customerOpeningBalance.upsert({
+        where: { customerId },
+        create: { customerId, amount, asOf, note, createdBy: session.userId, createdByName: user.username },
+        update: { amount, asOf, note }
+      });
+      await this.audit.record(
+        session,
+        {
+          action: 'CUSTOMER_OPENING_BALANCE',
+          entityType: 'Customer',
+          entityId: customerId,
+          branchId,
+          summary: `Opening balance of ${customer.name} set to ${amount.toFixed(2)} as of ${input.asOf}${existing ? ` (was ${toNumber(existing.amount).toFixed(2)})` : ''}`,
+          details: { amount, asOf: input.asOf, before: existing ? toNumber(existing.amount) : null, note }
+        },
+        tx
+      );
+      return openingView(saved, timezone);
+    });
   }
 
   /**
@@ -120,7 +204,8 @@ export class ReceivablesService {
     const customer = await this.usableCustomer(branchId, customerId);
     const { timezone } = await this.settings.ensureBusinessSettings();
     const today = this.startOfToday(timezone);
-    const bills = (await this.prisma.saleInvoice.findMany({ where: { customerId, ...unpaidBills }, select: owedSelect })).filter((bill) => dueOn(bill) > 0);
+    const bills = (await this.owedBills(customerId)).filter((bill) => dueOn(bill) > 0);
+    const opening = await this.prisma.customerOpeningBalance.findUnique({ where: { customerId } });
     const overdueBills = bills.filter((bill) => bill.dueDate && bill.dueDate < today);
     const outstanding = round2(bills.reduce((sum, bill) => sum + dueOn(bill), 0) + (await this.owedAtCopy(customerId)));
     const creditLimit = customer.creditLimit === null ? null : toNumber(customer.creditLimit);
@@ -133,7 +218,8 @@ export class ReceivablesService {
       available: creditLimit === null ? null : round2(Math.max(0, creditLimit - outstanding)),
       overdue: round2(overdueBills.reduce((sum, bill) => sum + dueOn(bill), 0)),
       overdueBills: overdueBills.length,
-      oldestDueDate: oldestDue?.toISOString() ?? null
+      oldestDueDate: oldestDue?.toISOString() ?? null,
+      openingBalance: opening ? openingView(opening, timezone) : null
     };
   }
 
@@ -162,7 +248,11 @@ export class ReceivablesService {
     const { timezone, customerScope } = await this.settings.ensureBusinessSettings();
     const customerWhere: Prisma.CustomerWhereInput =
       customerScope === CustomerScope.SHARED ? { isWalkIn: false } : { branchId, isWalkIn: false };
-    const bills = await this.prisma.saleInvoice.findMany({ where: { ...unpaidBills, customer: customerWhere }, select: owedSelect });
+    const [invoices, openings] = await Promise.all([
+      this.prisma.saleInvoice.findMany({ where: { ...unpaidBills, customer: customerWhere }, select: owedSelect }),
+      this.prisma.customerOpeningBalance.findMany({ where: { customer: customerWhere }, select: openingSelect })
+    ]);
+    const bills = [...openings.map(openingAsBill), ...invoices];
     const byCustomer = new Map<string, OwedBill[]>();
     for (const bill of bills) byCustomer.set(bill.customerId, [...(byCustomer.get(bill.customerId) ?? []), bill]);
     const customers = await this.prisma.customer.findMany({
@@ -212,17 +302,31 @@ export class ReceivablesService {
         ...owedSelect,
         reference: true,
         receipts: { select: { receiptNo: true, amount: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
-        returns: { select: { returnNo: true, dueAdjusted: true, createdAt: true } }
+        receiptAllocations: { where: { receipt: { cancelledAt: null } }, select: { amount: true } },
+        returns: {
+          select: {
+            returnNo: true,
+            dueAdjusted: true,
+            otherBillsAdjusted: true,
+            createdAt: true,
+            allocations: { select: { invoice: { select: { invoiceNo: true } } } }
+          }
+        }
       },
       orderBy: { createdAt: 'asc' }
     });
 
-    type Entry = { date: Date; kind: 'BILL' | 'PAYMENT' | 'RETURN'; reference: string; detail: string | null; debit: number; credit: number };
+    type Entry = { date: Date; kind: 'OPENING' | 'BILL' | 'PAYMENT' | 'RETURN'; reference: string; detail: string | null; debit: number; credit: number };
     const all: Entry[] = [];
+    const opening = await this.prisma.customerOpeningBalance.findUnique({ where: { customerId }, select: openingSelect });
+    if (opening && toNumber(opening.amount) > 0) {
+      all.push({ date: opening.asOf, kind: 'OPENING', reference: '', detail: opening.note, debit: toNumber(opening.amount), credit: 0 });
+    }
     for (const bill of bills) {
       all.push({ date: bill.createdAt, kind: 'BILL', reference: bill.invoiceNo, detail: bill.reference ? `Ref ${bill.reference}` : null, debit: toNumber(bill.grandTotal), credit: 0 });
-      // What each payment took off the bill: up to what was paid in all (the rest went to the wallet).
-      let unapplied = toNumber(bill.paidTotal);
+      // What each payment took off the bill: up to what was paid in all (the rest went to the
+      // wallet). Customer receipts are listed below, so what they paid isn't counted here.
+      let unapplied = round2(toNumber(bill.paidTotal) - bill.receiptAllocations.reduce((sum, a) => sum + toNumber(a.amount), 0));
       for (const receipt of bill.receipts) {
         const amount = toNumber(receipt.amount);
         const applied = round2(Math.min(amount, Math.max(0, unapplied)));
@@ -239,12 +343,31 @@ export class ReceivablesService {
         });
       }
       for (const ret of bill.returns) {
-        const adjusted = toNumber(ret.dueAdjusted);
-        if (adjusted > 0) all.push({ date: ret.createdAt, kind: 'RETURN', reference: ret.returnNo, detail: `Goods returned on ${bill.invoiceNo}`, debit: 0, credit: adjusted });
+        // What the credit note took off this bill and the customer's other unpaid bills.
+        const other = toNumber(ret.otherBillsAdjusted);
+        const adjusted = round2(toNumber(ret.dueAdjusted) + other);
+        const onOthers = other > 0 ? ` (${inr(other)} off ${ret.allocations.map((a) => a.invoice?.invoiceNo ?? 'opening balance').join(', ')})` : '';
+        if (adjusted > 0) all.push({ date: ret.createdAt, kind: 'RETURN', reference: ret.returnNo, detail: `Credit note on ${bill.invoiceNo}${onOthers}`, debit: 0, credit: adjusted });
       }
     }
+    // Customer receipts (khata payments): what they paid on bills, and any advance kept.
+    const receipts = await this.prisma.customerReceipt.findMany({
+      where: { customerId, cancelledAt: null },
+      select: { receiptNo: true, amount: true, advance: true, mode: true, reference: true, note: true, createdAt: true, allocations: { select: { invoice: { select: { invoiceNo: true } } } } }
+    });
+    for (const receipt of receipts) {
+      const advance = toNumber(receipt.advance);
+      const paid = round2(toNumber(receipt.amount) - advance);
+      const detail = [
+        `${receipt.mode.replace('_', ' ').toLowerCase()}${receipt.reference ? ` ${receipt.reference}` : ''}`,
+        receipt.allocations.length > 0 ? `for ${receipt.allocations.map((a) => a.invoice?.invoiceNo ?? 'opening balance').join(', ')}` : null,
+        advance > 0 ? `${inr(advance)} kept as advance in wallet` : null,
+        receipt.note
+      ].filter(Boolean).join('; ');
+      all.push({ date: receipt.createdAt, kind: 'PAYMENT', reference: receipt.receiptNo, detail: `Received by ${detail}`, debit: 0, credit: paid });
+    }
     // Oldest first; on the same instant, a bill before what is taken off it.
-    const order = { BILL: 0, PAYMENT: 1, RETURN: 2 };
+    const order = { OPENING: 0, BILL: 1, PAYMENT: 2, RETURN: 3 };
     all.sort((a, b) => a.date.getTime() - b.date.getTime() || order[a.kind] - order[b.kind]);
 
     let balance = 0;
@@ -259,7 +382,7 @@ export class ReceivablesService {
       entries.push({ ...entry, date: entry.date.toISOString(), balance });
     }
     const openingBalance = round2(balance - totals.debit + totals.credit);
-    const { buckets, overdue } = this.age(bills, timezone);
+    const { buckets, overdue } = this.age(opening ? [openingAsBill(opening), ...bills] : bills, timezone);
     return {
       customer: {
         id: customer.id,
@@ -296,7 +419,7 @@ export class ReceivablesService {
       new Intl.DateTimeFormat('en-IN', { timeZone: statement.timezone, day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(iso));
     const calendarDay = (date: string) => day(`${date}T12:00:00.000Z`);
     const money = (amount: number) => (amount ? amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
-    const kindLabel = { BILL: 'Bill', PAYMENT: 'Payment', RETURN: 'Return' };
+    const kindLabel = { OPENING: 'Dues before billing here', BILL: 'Bill', PAYMENT: 'Payment', RETURN: 'Credit note' };
     const rows = [
       { date: calendarDay(statement.from), what: 'Opening balance', reference: '', debit: '', credit: '', balance: money(statement.openingBalance) || '0.00' },
       ...statement.entries.map((entry) => ({

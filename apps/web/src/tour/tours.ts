@@ -138,16 +138,16 @@ export const PAGE_TOURS: Record<string, PageTour> = {
   },
 
   "/returns": {
-    title: "Returns",
+    title: "Credit Notes",
     steps: [
       {
         target: "returns-new",
-        title: "Take a return",
-        body: "Find the bill, enter how many of each item came back and why. The goods go back into stock and you choose how to refund.",
+        title: "Make a credit note",
+        body: "Find the bill, enter how many of each item came back and why. The goods go back into stock. The value comes off what the customer owes first; the rest is refunded, kept as an advance, or kept for replacement goods.",
         gif: "returns-new",
       },
-      { target: "returns-list", title: "Returns made", body: "Every return at this branch, newest first.", placement: "right" },
-      { target: "returns-details", title: "Return details", body: "Pick a return to see what came back and to print its receipt.", placement: "left" },
+      { target: "returns-list", title: "Credit notes made", body: "Every credit note at this branch, newest first.", placement: "right" },
+      { target: "returns-details", title: "Credit note details", body: "Pick a credit note to see what came back, how it was settled, and to print it.", placement: "left" },
     ],
   },
 
@@ -265,7 +265,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
         placement: "top",
       },
       { target: "purchases-save", title: "Save the purchase", body: "It adds the stock and what you owe the supplier.", placement: "top" },
-      { target: "purchases-recent", title: "Recent purchases", body: "Open one to see it, or to send goods back to the supplier.", placement: "top" },
+      { target: "purchases-recent", title: "Recent purchases", body: "Open one to see it, or to make a purchase return and print its debit note.", placement: "top" },
     ],
   },
 
@@ -316,6 +316,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
       { target: "reports-branch", title: "One branch or all", body: "See the figures for a single branch or the whole business.", placement: "left" },
       { target: "reports-periods", title: "How you're doing", body: "Net sales and gross profit for today, this week, this month and all time." },
       { target: "reports-breakdown", title: "The breakdown", body: "Tax, returns, cost of goods, and money collected by cash, card and UPI.", placement: "top" },
+      { target: "reports-registers", title: "Registers for your accountant", body: "Sales, purchases, credit notes and debit notes for a financial year, one row per document with the GST split. Print them or download a CSV.", placement: "top" },
     ],
   },
 
@@ -338,7 +339,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
   "/activity": {
     title: "Activity",
     steps: [
-      { target: "activity-filter", title: "Filter the log", body: "Show only one kind of change, like price changes or cancelled bills.", placement: "left" },
+      { target: "activity-filter", title: "Filter the log", body: "Show only one kind of change, like price changes or cancelled bills, and choose when: the last 90 days at first, or any year. Nothing is ever deleted.", placement: "left" },
       { target: "activity-log", title: "Who did what", body: "Every important change, newest first. Open one for the details.", placement: "top" },
     ],
   },
