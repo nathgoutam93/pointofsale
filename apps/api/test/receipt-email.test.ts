@@ -34,7 +34,9 @@ describe('emailed receipts', () => {
     expect(mail.to).toBe('customer@example.com');
     expect(mail.subject).toContain(invoiceNo);
     expect(mail.text).toContain('TAX INVOICE');
-    expect(mail.text).toContain(`Invoice  :`);
+    expect(mail.text).toMatch(/Invoice\s*:/);
+    // A buyer not on file, with no name typed: no customer line on the slip.
+    expect(mail.text).not.toMatch(/Customer|Walk|Unregistered/);
     expect(mail.text).toMatch(/TOTAL\s*:\s*236\.00/);
     expect(mail.text).toMatch(/incl\. CGST\s*:\s*18\.00/);
     expect(mail.text).toMatch(/Paid by CASH\s*:\s*236\.00/);

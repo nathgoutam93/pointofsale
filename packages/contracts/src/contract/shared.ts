@@ -31,7 +31,7 @@ export const CASHIER_PERMISSION_LABELS: Record<CashierPermission, { label: strin
   SEND_TRANSFERS: { label: 'Send transfers', detail: 'Send stock to another branch, or call a transfer back' },
   TOP_UP_WALLETS: { label: 'Top up wallets', detail: "Add credit to a customer's wallet" },
   CANCEL_SALES: { label: 'Cancel unpaid bills', detail: 'Cancel a bill nothing has been paid on, on the day it was made' },
-  MAKE_RETURNS: { label: 'Make returns', detail: 'Take goods back and refund them, within the return window' },
+  MAKE_RETURNS: { label: 'Make credit notes', detail: 'Take goods back on a credit note and settle it, within the credit note window' },
   SELL_PAST_STOCK: { label: 'Sell past stock', detail: 'Sell more than the stock count shows, when the business allows it' },
   PAY_SUPPLIERS: { label: 'Pay suppliers', detail: 'Record payments to suppliers, in cash from the drawer or otherwise' },
   CASH_AND_EXPENSES: { label: 'Cash in/out and expenses', detail: 'Put cash into or take it out of the drawer, and record expenses (from the drawer or otherwise)' }
@@ -41,8 +41,20 @@ export const CASHIER_PERMISSION_LABELS: Record<CashierPermission, { label: strin
 export function hasPermission(user: { role: 'ADMIN' | 'CASHIER'; permissions?: readonly string[] | null }, permission: CashierPermission) {
   return user.role === 'ADMIN' || !!user.permissions?.includes(permission);
 }
-export const paymentModeSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET']);
-export const returnRefundModeSchema = z.enum(['CASH', 'WALLET']);
+/** CREDIT_NOTE: paid from a credit note kept for replacement goods; the payment's reference is its number. */
+export const paymentModeSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET', 'CREDIT_NOTE']);
+/**
+ * Where the rest of a credit note's value goes, once what the customer owes is taken off:
+ * handed back (CASH, UPI, BANK_TRANSFER), kept as an advance in their wallet, or kept on the
+ * note to pay for replacement goods (paid with it as CREDIT_NOTE).
+ */
+export const returnRefundModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'WALLET', 'REPLACEMENT']);
+/** Where the money paid on a cancelled bill goes (the part paid from the wallet always goes back there). */
+/** How often GSTR-1 is filed: MONTHLY, or QUARTERLY under QRMP. */
+export const gstFilingFrequencySchema = z.enum(['MONTHLY', 'QUARTERLY']);
+export type GstFilingFrequency = z.infer<typeof gstFilingFrequencySchema>;
+
+export const cancelRefundModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'WALLET']);
 export const invoiceStatusSchema = z.enum(['DRAFT', 'SETTLED', 'PARTIALLY_SETTLED', 'CANCELLED']);
 export const stockTxnTypeSchema = z.enum([
   'OPENING',
@@ -60,7 +72,7 @@ export const stockTxnTypeSchema = z.enum([
 /** How a supplier was paid. */
 export const supplierPaymentModeSchema = z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']);
 export const stockTransferStatusSchema = z.enum(['IN_TRANSIT', 'RECEIVED', 'CANCELLED']);
-export const walletTxnTypeSchema = z.enum(['TOPUP', 'DEBIT_SALE', 'REFUND_RETURN', 'ADJUSTMENT']);
+export const walletTxnTypeSchema = z.enum(['TOPUP', 'DEBIT_SALE', 'REFUND_RETURN', 'ADJUSTMENT', 'REFUND_CANCEL']);
 export const taxModeSchema = z.enum(['INCLUSIVE', 'EXCLUSIVE']);
 /** SHARED: customers and wallets work at every branch. BRANCH: only at the branch that created them. */
 export const customerScopeSchema = z.enum(['SHARED', 'BRANCH']);
@@ -157,6 +169,11 @@ export const pageQuerySchema = z.object({
   beforeId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100)
 });
+/**
+ * Only rows made on the days from..to (calendar dates in the business time zone), either end
+ * open. For lists that can reach back years, such as a financial year's bills.
+ */
+export const dayRangeQuerySchema = z.object({ from: calendarDateSchema.optional(), to: calendarDateSchema.optional() });
 /** Query strings arrive as text; z.coerce.boolean() would read "false" as true. */
 export const queryBooleanSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
 

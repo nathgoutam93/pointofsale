@@ -60,7 +60,7 @@ const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { to: "/pos", label: "Point of Sale", icon: IconRegister, needsRegister: "always" },
       { to: "/sales", label: "Sales", icon: IconReceipt, needsRegister: "cashiers" },
-      { to: "/returns", label: "Returns", icon: IconReturn, needsRegister: "always" },
+      { to: "/returns", label: "Credit Notes", icon: IconReturn, needsRegister: "always" },
       { to: "/customers", label: "Customers", icon: IconUsers, needsRegister: "cashiers" },
       { to: "/expenses", label: "Expenses", icon: IconCash, needsRegister: "cashiers", permission: "CASH_AND_EXPENSES" },
     ],

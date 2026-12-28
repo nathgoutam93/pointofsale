@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DocumentKind, Prisma } from '@prisma/client';
-import { documentNumber, documentSeries, financialYearStart, GST_DOCUMENT_NUMBER_MAX_LENGTH } from '@pos/contracts';
+import { debitNoteSeries, documentNumber, documentSeries, financialYearStart, GST_DOCUMENT_NUMBER_MAX_LENGTH } from '@pos/contracts';
 import { PrismaService } from '../prisma.service';
 import { fallbackCounterId, isFallback } from '../common/mode';
 import { localDate } from '../reports/zoned-dates';
@@ -9,11 +9,10 @@ const SEQUENCE_FIELDS = {
   receipt: 'receiptSeq',
   customer: 'customerSeq',
   purchase: 'purchaseSeq',
-  purchaseReturn: 'purchaseReturnSeq',
   transfer: 'transferSeq'
 } as const;
 
-const SEQUENCE_PREFIXES = { customer: 'CUST', purchase: 'PUR', purchaseReturn: 'PRT', transfer: 'TRF' } as const;
+const SEQUENCE_PREFIXES = { customer: 'CUST', purchase: 'PUR', transfer: 'TRF' } as const;
 
 @Injectable()
 export class SequenceService {
@@ -33,10 +32,20 @@ export class SequenceService {
       where: { id: counterId },
       select: { number: true, branch: { select: { code: true } } }
     });
+    return this.issueDocumentNumber(tx, kind, documentSeries(counter.branch.code, counter.number, kind === DocumentKind.RETURN ? 'RETURN' : 'INVOICE'));
+  }
+
+  /** The next debit note number for a branch's purchase returns: {code}D/{YY}/{number}, MAID/26/00001. */
+  async nextDebitNoteNumber(tx: Prisma.TransactionClient, branchId: string) {
+    const branch = await tx.branch.findUniqueOrThrow({ where: { id: branchId }, select: { code: true } });
+    return this.issueDocumentNumber(tx, DocumentKind.DEBIT_NOTE, debitNoteSeries(branch.code));
+  }
+
+  /** Counts one more document in a series for this financial year (in the business time zone). */
+  private async issueDocumentNumber(tx: Prisma.TransactionClient, kind: DocumentKind, series: string) {
     const business = await tx.businessSettings.findUnique({ where: { id: 'default' }, select: { timezone: true } });
     const today = localDate(new Date(), business?.timezone ?? 'Asia/Kolkata');
     const fiscalYear = financialYearStart(today.year, today.month);
-    const series = documentSeries(counter.branch.code, counter.number, kind);
 
     const [{ lastSeq }] = await tx.$queryRaw<Array<{ lastSeq: number }>>`
       INSERT INTO "DocumentSequence" ("kind", "series", "fiscalYear", "lastSeq")
@@ -52,7 +61,7 @@ export class SequenceService {
     return { number, series, fiscalYear };
   }
 
-  /** Receipt, customer, purchase, purchase return and transfer numbers (not GST documents): one running count per branch. */
+  /** Receipt, customer, purchase and transfer numbers (not GST documents): one running count per branch. */
   async nextSequence(branchId: string, type: keyof typeof SEQUENCE_FIELDS, tx: Prisma.TransactionClient) {
     // A fallback counter working offline has a receipt series of its own (RCPT-MAI-F1-000001),
     // which the branch's other tills, still online, never use.
@@ -69,7 +78,7 @@ export class SequenceService {
     const branch = await tx.branch.update({
       where: { id: branchId },
       data: { [field]: { increment: 1 } },
-      select: { code: true, receiptSeq: true, customerSeq: true, purchaseSeq: true, purchaseReturnSeq: true, transferSeq: true, receiptPrefix: true }
+      select: { code: true, receiptSeq: true, customerSeq: true, purchaseSeq: true, transferSeq: true, receiptPrefix: true }
     });
     return {
       branchCode: branch.code,

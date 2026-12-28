@@ -42,14 +42,15 @@ export class RegistersService {
 
   /**
    * Cash that should be in a register's drawer: the opening balance plus cash payments and
-   * cash wallet top-ups taken on it and cash put in, minus cash refunds given, cash paid to
+   * cash wallet top-ups taken on it and cash put in, minus cash refunds given (credit notes and
+   * cancelled bills), cash paid to
    * suppliers and for expenses from it and cash taken out. Card, UPI and wallet
    * don't touch the drawer; card and UPI takings (payments and top-ups) are reported for
    * checking against their settlements.
    */
   async registerCash(client: Prisma.TransactionClient | PrismaService, registerId: string, openingBalance: number) {
     const fallback = isFallback();
-    const [baseline, takenByMode, topupsByMode, cashRefunded, paidOut, movements, expenses] = await Promise.all([
+    const [baseline, takenByMode, topupsByMode, cashRefunded, cancelRefunded, paidOut, movements, expenses, receivedByMode] = await Promise.all([
       fallback ? client.fallbackRegisterBalance.findUnique({ where: { registerId } }) : null,
       client.payment.groupBy({
         by: ['mode'],
@@ -70,17 +71,31 @@ export class RegistersService {
         : client.returnInvoice
             .aggregate({ where: { registerSessionId: registerId, refundMode: PaymentMode.CASH }, _sum: { refundAmount: true } })
             .then((sum) => sum._sum.refundAmount),
+      // Cash given back on bills cancelled on this register. Never offline (bills can't be
+      // cancelled there), and a fallback copy has the online ones in its baseline.
+      fallback
+        ? null
+        : client.saleInvoice
+            .aggregate({ where: { cancelRegisterSessionId: registerId, cancelRefundMode: 'CASH' }, _sum: { cancelRefundAmount: true } })
+            .then((sum) => sum._sum.cancelRefundAmount),
       client.supplierPayment.aggregate({ where: { registerSessionId: registerId }, _sum: { amount: true } }),
       client.cashMovement.groupBy({ by: ['type'], where: { registerSessionId: registerId }, _sum: { amount: true } }),
-      client.expense.aggregate({ where: { registerSessionId: registerId }, _sum: { amount: true } })
+      client.expense.aggregate({ where: { registerSessionId: registerId }, _sum: { amount: true } }),
+      // Customer receipts (money received against credit bills) taken on this register.
+      client.customerReceipt.groupBy({ by: ['mode'], where: { registerSessionId: registerId, cancelledAt: null }, _sum: { amount: true } })
     ]);
+    const received = (mode: 'CASH' | 'CARD' | 'UPI') => round2(toNumber(receivedByMode.find((row) => row.mode === mode)?._sum.amount));
     const moved = (type: CashMovementType) => round2(toNumber(movements.find((row) => row.type === type)?._sum.amount));
     const topups = (mode: PaymentMode) => round2(toNumber(topupsByMode.find((row) => row.paymentMode === mode)?._sum.amount));
     const taken = (mode: PaymentMode) =>
-      round2(toNumber(takenByMode.find((row) => row.mode === mode)?._sum.amount) + (mode === PaymentMode.CASH ? 0 : topups(mode)));
+      round2(
+        toNumber(takenByMode.find((row) => row.mode === mode)?._sum.amount) +
+          (mode === PaymentMode.CASH ? 0 : topups(mode)) +
+          (mode === PaymentMode.CASH || mode === PaymentMode.CARD || mode === PaymentMode.UPI ? received(mode) : 0)
+      );
     const cashSales = round2(taken(PaymentMode.CASH) + toNumber(baseline?.cashSales));
     const cashTopups = round2(topups(PaymentMode.CASH) + toNumber(baseline?.cashTopups));
-    const cashRefunds = round2(toNumber(cashRefunded) + toNumber(baseline?.cashRefunds));
+    const cashRefunds = round2(toNumber(cashRefunded) + toNumber(cancelRefunded) + toNumber(baseline?.cashRefunds));
     const cashPaidOut = round2(toNumber(paidOut._sum.amount) + toNumber(baseline?.cashPaidOut));
     const cashIn = round2(moved(CashMovementType.CASH_IN) + toNumber(baseline?.cashIn));
     const cashTakenOut = round2(moved(CashMovementType.CASH_OUT) + toNumber(baseline?.cashOut));

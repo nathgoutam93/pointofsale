@@ -46,6 +46,8 @@ export type CreateSaleInput = {
   customerId: string;
   walkInCustomerName?: string | null;
   walkInCustomerPhone?: string | null;
+  /** An unregistered buyer's address (Rule 46: a tax invoice of ₹50,000 or more). */
+  walkInCustomerAddress?: string | null;
   lines: SaleLineInput[];
   discounts?: DiscountInput[];
   /** Set when goods are shipped to another state; defaults to the branch's state. */

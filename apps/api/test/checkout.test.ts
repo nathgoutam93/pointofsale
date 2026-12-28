@@ -95,16 +95,18 @@ describe('cancelling an unpaid draft', () => {
     expect(res.cancelledAt).toBeTruthy();
   });
 
-  it('only on the day it was made: an older credit sale is returned, not cancelled', async () => {
-    const credit = (await checkout(checkoutBody(ctx.branch.id, customerId, [line(itemId)], []))).body.invoice;
+  it("by a cashier only on the day it was made: an older credit sale needs an admin or a credit note", async () => {
+    const cashier = await t.cashierWithRegister(await t.login(), ctx.branch.id, ['CANCEL_SALES']);
+    const credit = (await t.ok('POST', '/sales/checkout', cashier.token, checkoutBody(ctx.branch.id, customerId, [line(itemId)], []))).invoice;
     expect(credit.status).toBe('DRAFT');
     await t.db.saleInvoice.update({ where: { id: credit.id }, data: { createdAt: new Date(Date.now() - 2 * 86_400_000) } });
     const stock = await t.onHand(ctx.token, ctx.branch.id, itemId);
-    const refused = await t.call('POST', `/sales/${credit.id}/cancel`, ctx.token, { reason: 'Too late' });
+    const refused = await t.call('POST', `/sales/${credit.id}/cancel`, cashier.token, { reason: 'Too late' });
     expect(refused.status).toBe(400);
-    expect(refused.body.message).toMatch(/make a return instead/);
+    expect(refused.body.message).toMatch(/only an admin can cancel it\. Make a credit note instead/);
     expect((await t.ok('GET', `/sales/${credit.id}`, ctx.token)).status).toBe('DRAFT');
     expect(await t.onHand(ctx.token, ctx.branch.id, itemId)).toBe(stock);
+    await t.ok('POST', '/registers/close', cashier.token, { closingBalance: 0 });
   });
 
   it('does not accept a key another user already used', async () => {

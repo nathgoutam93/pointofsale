@@ -169,10 +169,15 @@ export class FallbackService {
       { name: 'Customer', where: customerScope },
       {
         name: 'FallbackBalance',
-        from: `SELECT "customerId", SUM(GREATEST("grandTotal" - "paidTotal" - "creditedTotal", 0))::numeric(14, 2) AS "owed"
-          FROM "SaleInvoice" WHERE "status" IN ('DRAFT', 'PARTIALLY_SETTLED')
-          ${customerScope ? `AND "customerId" IN (SELECT "id" FROM "Customer" WHERE ${customerScope})` : ''}
-          GROUP BY "customerId" HAVING SUM(GREATEST("grandTotal" - "paidTotal" - "creditedTotal", 0)) > 0`
+        // Unpaid bills and what is left of opening balances (customer receipts pay those).
+        from: `SELECT "customerId", SUM("owed")::numeric(14, 2) AS "owed" FROM (
+            SELECT "customerId", GREATEST("grandTotal" - "paidTotal" - "creditedTotal", 0) AS "owed"
+            FROM "SaleInvoice" WHERE "status" IN ('DRAFT', 'PARTIALLY_SETTLED')
+            UNION ALL
+            SELECT "customerId", GREATEST("amount" - "paidTotal", 0) FROM "CustomerOpeningBalance"
+          ) o
+          ${customerScope ? `WHERE "customerId" IN (SELECT "id" FROM "Customer" WHERE ${customerScope})` : ''}
+          GROUP BY "customerId" HAVING SUM("owed") > 0`
       },
       { name: 'SaleInvoice', where: `"id" IN (${ownBills})` },
       { name: 'SaleInvoiceLine', where: `"invoiceId" IN (${ownBills})` },

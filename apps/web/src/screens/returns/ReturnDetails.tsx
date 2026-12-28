@@ -2,9 +2,10 @@ import { ReceiptView } from "../../components/ReceiptView";
 import { IconPrinter } from "../../components/icons";
 import type { RenderedReceipt } from "../../lib/receipt";
 import { inr } from "../route-helpers";
+import { REFUND_MODE_LABEL } from "./types";
 import type { Returns } from "./useReturns";
 
-/** The return selected in the list: what came back, how it was refunded, and its receipt. */
+/** The credit note selected in the list: what came back, how its value was settled, and the printed note. */
 export function ReturnDetails({
   returnDetail,
   selectedReturnId,
@@ -27,7 +28,7 @@ export function ReturnDetails({
   return (
     <div className="card mx-auto max-w-5xl p-5">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="page-title">{returnDetail.data?.returnNo ?? "Return Details"}</h3>
+        <h3 className="page-title">{returnDetail.data?.returnNo ?? "Credit Note"}</h3>
         {returnDetail.data ? (
           <button
             type="button"
@@ -36,7 +37,7 @@ export function ReturnDetails({
             onClick={onPrint}
           >
             <IconPrinter width={16} height={16} />
-            {printing ? "Printing…" : "Print Receipt"}
+            {printing ? "Printing…" : "Print Credit Note"}
           </button>
         ) : null}
       </div>
@@ -46,10 +47,10 @@ export function ReturnDetails({
         </p>
       ) : null}
       {!selectedReturnId ? (
-        <p className="mt-3 text-sm text-slate-500">Select a return from the left list.</p>
+        <p className="mt-3 text-sm text-slate-500">Select a credit note from the list.</p>
       ) : null}
       {returnDetail.isLoading ? (
-        <p className="mt-3 text-sm text-slate-500">Loading return details...</p>
+        <p className="mt-3 text-sm text-slate-500">Loading credit note...</p>
       ) : null}
       {returnDetail.data ? (
         <>
@@ -63,20 +64,32 @@ export function ReturnDetails({
               <dd className="mt-1 font-medium text-slate-900">{returnDetail.data.customerName}</dd>
             </div>
             <div>
-              <dt className="eyebrow">Refund mode</dt>
-              <dd className="mt-1 font-medium text-slate-900">
-                {Number(returnDetail.data.refundAmount) > 0 ? returnDetail.data.refundMode : "None"}
-              </dd>
-            </div>
-            <div>
-              <dt className="eyebrow">Total refund</dt>
-              <dd className="mt-1 font-semibold text-slate-900 tabular-nums">{inr(returnDetail.data.refundAmount)}</dd>
+              <dt className="eyebrow">Value</dt>
+              <dd className="mt-1 font-semibold text-slate-900 tabular-nums">{inr(returnDetail.data.totalAmount)}</dd>
               {Number(returnDetail.data.roundOff) !== 0 ? (
                 <dd className="mt-0.5 text-xs text-slate-500">Includes {inr(returnDetail.data.roundOff)} invoice round-off</dd>
               ) : null}
+            </div>
+            <div>
+              <dt className="eyebrow">Settled</dt>
               {Number(returnDetail.data.dueAdjusted) > 0 ? (
+                <dd className="mt-1 text-slate-900">{inr(returnDetail.data.dueAdjusted)} off {returnDetail.data.saleInvoiceNo}</dd>
+              ) : null}
+              {returnDetail.data.otherBills.map((bill) => (
+                <dd key={bill.invoiceNo} className="mt-1 text-slate-900">
+                  {inr(bill.amount)} off {bill.invoiceNo === "Opening balance" ? "the opening balance" : bill.invoiceNo}
+                </dd>
+              ))}
+              {Number(returnDetail.data.refundAmount) > 0 ? (
+                <dd className="mt-1 text-slate-900">
+                  {inr(returnDetail.data.refundAmount)} {REFUND_MODE_LABEL[returnDetail.data.refundMode].toLowerCase()}
+                  {returnDetail.data.refundReference ? <span className="text-slate-500"> ({returnDetail.data.refundReference})</span> : null}
+                </dd>
+              ) : null}
+              {returnDetail.data.refundMode === "REPLACEMENT" && Number(returnDetail.data.refundAmount) > 0 ? (
                 <dd className="mt-0.5 text-xs text-slate-500">
-                  {inr(returnDetail.data.dueAdjusted)} of {inr(returnDetail.data.totalAmount)} taken off the amount due
+                  {inr(Number(returnDetail.data.replacementUsed))} used,{" "}
+                  {inr(Number(returnDetail.data.refundAmount) - Number(returnDetail.data.replacementUsed))} left
                 </dd>
               ) : null}
             </div>
@@ -116,7 +129,7 @@ export function ReturnDetails({
 
           <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-4">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500 print:hidden">
-              Printable Return Receipt
+              Printable Credit Note
             </p>
             <ReceiptView
               receipt={printableReturn}

@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { gstinProblem } from "@pos/contracts";
 import { uploadSrc } from "../../lib/api";
+import { BankDetailsFields } from "./BankDetailsFields";
 import type { BusinessSettingsForm } from "./settingsForms";
 import type { BusinessSettingsMutations } from "./useBusinessSettingsMutations";
 
@@ -104,6 +105,29 @@ export function BusinessSettingsCard({
               cashiers given "Sell past stock". Stock goes below zero until it is counted (Stock shows which items).
             </p>
           </div>
+          <div className="md:col-span-2 rounded-md border border-slate-200 p-3" data-testid="bank-details">
+            <p className="text-sm font-semibold text-slate-700">How customers pay you</p>
+            <p className="mb-3 mt-1 text-xs text-slate-500">
+              Printed on bills (A4 and receipt) above the barcode. A branch can have its own account in its settings.
+            </p>
+            <BankDetailsFields value={businessForm.bank} onChange={(bank) => setBusinessForm((prev) => ({ ...prev, bank }))} />
+            <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={businessForm.printBankDetails}
+                onChange={(e) => setBusinessForm((prev) => ({ ...prev, printBankDetails: e.target.checked }))}
+              />
+              Print bank details on bills
+            </label>
+            <label className="mt-1 flex items-center gap-2 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={businessForm.printPaymentQr}
+                onChange={(e) => setBusinessForm((prev) => ({ ...prev, printPaymentQr: e.target.checked }))}
+              />
+              Print a payment QR (UPI) for what a bill still owes
+            </label>
+          </div>
           <div className="md:col-span-2">
             <label className="flex items-center gap-2 text-sm text-slate-600">
               <input
@@ -151,7 +175,7 @@ export function BusinessSettingsCard({
             ) : null}
           </div>
           <div>
-            <label className="text-sm text-slate-600">Return window for cashiers (days)</label>
+            <label className="text-sm text-slate-600">Credit note window for cashiers (days)</label>
             <input
               className="field mt-1"
               inputMode="numeric"
@@ -162,6 +186,37 @@ export function BusinessSettingsCard({
             <p className="mt-1 text-xs text-slate-500">
               How many days after a sale a cashier can still take its goods back (0: the same day only). Empty for no
               limit. Admins can always make a return.
+            </p>
+          </div>
+          <div>
+            <label className="text-sm text-slate-600" htmlFor="cancel-within-days">Admins cancel bills within (days)</label>
+            <input
+              id="cancel-within-days"
+              className="field mt-1"
+              inputMode="numeric"
+              placeholder="Until GSTR-1 is filed"
+              value={businessForm.cancelWithinDays}
+              onChange={(e) => setBusinessForm((prev) => ({ ...prev, cancelWithinDays: e.target.value }))}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Admins can cancel a bill until its month's GSTR-1 is marked filed (GST screen); after that, only a credit note.
+              Set a number of days to allow less. Cashiers cancel only unpaid bills on the day.
+            </p>
+          </div>
+          <div>
+            <label className="text-sm text-slate-600" htmlFor="gst-filing-frequency">GSTR-1 filing</label>
+            <select
+              id="gst-filing-frequency"
+              className="field mt-1"
+              value={businessForm.gstFilingFrequency}
+              onChange={(e) => setBusinessForm((prev) => ({ ...prev, gstFilingFrequency: e.target.value as "MONTHLY" | "QUARTERLY" }))}
+            >
+              <option value="MONTHLY">Monthly</option>
+              <option value="QUARTERLY">Quarterly (QRMP scheme)</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-500">
+              Quarterly filers report B2B invoices of a quarter's first two months in IFF (GST screen), and the rest in the
+              quarter's GSTR-1. Applies to every GSTIN of the business.
             </p>
           </div>
           <div>

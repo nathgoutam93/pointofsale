@@ -3,8 +3,11 @@ import { round2 } from "@pos/contracts";
 import { inr, money } from "../route-helpers";
 import type { PaymentMethod, PaymentMode } from "./types";
 
-/** `tendered`: cash handed over when more than `amount`; the rest is given back as change. */
-export type PaymentLine = { mode: PaymentMode; amount: number; tendered?: number };
+/**
+ * `tendered`: cash handed over when more than `amount`; the rest is given back as change.
+ * `reference`: the credit note's number, when one kept for replacement goods pays.
+ */
+export type PaymentLine = { mode: PaymentMode; amount: number; tendered?: number; reference?: string };
 
 /** Where cash handed over beyond what is due goes: back as change, or (registered customers) into their wallet. */
 export type CashExcessTo = "CHANGE" | "WALLET";
@@ -20,10 +23,13 @@ export function usePayment({
   total,
   isWalkInSelected,
   walletBalance,
+  creditNoteAllowed = true,
 }: {
   total: number;
   isWalkInSelected: boolean;
   walletBalance: number;
+  /** A credit note kept for replacement goods can pay (not on a fallback counter: it needs the server). */
+  creditNoteAllowed?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<PaymentMethod>("CASH");
@@ -31,13 +37,16 @@ export function usePayment({
   const [lines, setLines] = useState<PaymentLine[]>([]);
   const [error, setError] = useState("");
   const [cashExcessTo, setCashExcessTo] = useState<CashExcessTo>("CHANGE");
+  const [creditNoteNo, setCreditNoteNo] = useState("");
 
   const availableMethods = useMemo<Array<{ key: PaymentMethod; label: string }>>(() => {
+    const creditNote: Array<{ key: PaymentMethod; label: string }> = creditNoteAllowed ? [{ key: "CREDIT_NOTE", label: "Credit note" }] : [];
     if (isWalkInSelected) {
       return [
         { key: "CASH", label: "Cash" },
         { key: "CARD", label: "Card" },
         { key: "UPI", label: "UPI" },
+        ...creditNote,
       ];
     }
     return [
@@ -45,9 +54,16 @@ export function usePayment({
       { key: "CARD", label: "Card" },
       { key: "UPI", label: "UPI" },
       { key: "WALLET", label: "Customer Wallet" },
+      ...creditNote,
       { key: "CREDIT", label: "Credit" },
     ];
-  }, [isWalkInSelected]);
+  }, [isWalkInSelected, creditNoteAllowed]);
+
+  useEffect(() => {
+    if (creditNoteAllowed) return;
+    setLines((prev) => prev.filter((line) => line.mode !== "CREDIT_NOTE"));
+    if (method === "CREDIT_NOTE") setMethod("CASH");
+  }, [creditNoteAllowed, method]);
 
   useEffect(() => {
     if (isWalkInSelected) {
@@ -66,6 +82,7 @@ export function usePayment({
     setLines([]);
     setError("");
     setCashExcessTo("CHANGE");
+    setCreditNoteNo("");
     setOpen(true);
   };
 
@@ -126,13 +143,22 @@ export function usePayment({
       setError(`Wallet balance is insufficient. Available: ${inr(walletBalance)}`);
       return;
     }
+    const reference = mode === "CREDIT_NOTE" ? creditNoteNo.trim() : "";
+    if (mode === "CREDIT_NOTE" && !reference) {
+      setError("Enter the credit note's number.");
+      return;
+    }
     setError("");
     setLines((prev) => {
       const withoutCurrent = prev.filter((line) => line.mode !== mode);
       const paidWithoutCurrent = withoutCurrent.reduce((acc, line) => acc + line.amount, 0);
       const due = round2(Math.max(0, total - paidWithoutCurrent));
-      let line: PaymentLine = { mode, amount: value };
+      let line: PaymentLine = reference ? { mode, amount: value, reference } : { mode, amount: value };
       if (value > due + 0.0001) {
+        if (mode === "CREDIT_NOTE") {
+          setError(`A credit note pays at most what is left: ${inr(due)}`);
+          return prev;
+        }
         if (mode === "CASH" && (isWalkInSelected || cashExcessTo === "CHANGE")) {
           if (due <= 0) {
             setError("Nothing is left to pay.");
@@ -196,6 +222,8 @@ export function usePayment({
     changeAmount,
     cashExcessTo,
     setCashExcessTo,
+    creditNoteNo,
+    setCreditNoteNo,
     canValidate,
   };
 }

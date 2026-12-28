@@ -200,6 +200,8 @@ const salesRoute = createRoute({
 const returnsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/returns',
+  // ?invoice=MAI/1/26/00042: start a credit note on that bill (from Sales, when it can't be cancelled).
+  validateSearch: (search: Record<string, unknown>): { invoice?: string } => (typeof search.invoice === 'string' ? { invoice: search.invoice } : {}),
   beforeLoad: () => requireOperationalSession(),
   component: ReturnsPage
 });

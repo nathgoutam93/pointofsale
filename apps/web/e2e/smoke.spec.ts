@@ -32,17 +32,17 @@ test('sign in, sell, return and close the register', async ({ page, request }) =
   await page.getByRole('button', { name: 'Validate' }).click();
   await expect(page.getByText(/Give back/)).toContainText('260');
 
-  // One comes back, refunded in cash.
+  // One comes back on a credit note, refunded in cash.
   const [sale] = await call(request, 'GET', `/sales?branchId=${branch.id}&limit=1`, token);
   expect(Number(sale.grandTotal)).toBe(240);
   await page.goto('/returns');
-  await page.getByRole('button', { name: 'New Return' }).click();
+  await page.getByRole('button', { name: 'New Credit Note' }).click();
   await page.getByPlaceholder('Type invoice no or customer name').fill(sale.invoiceNo);
   await page.getByRole('button', { name: new RegExp(sale.invoiceNo) }).click();
   await page.getByRole('spinbutton').fill('1');
   await page.getByPlaceholder(/Why the goods came back/).fill('Smoke test: damaged pack');
-  await page.getByRole('button', { name: 'Create Return' }).click();
-  await expect(page.getByText(/^Return created: /)).toBeVisible();
+  await page.getByRole('button', { name: 'Make credit note' }).click();
+  await expect(page.getByText(/^Credit note .* made$/)).toBeVisible();
 
   // The drawer holds 240 taken less 120 refunded.
   await page.getByRole('button', { name: 'Close Register' }).first().click();

@@ -69,3 +69,16 @@ export function ReportStatus({ isFetching, error }: { isFetching: boolean; error
   if (isFetching) return <p className="text-sm text-slate-500">Preparing…</p>;
   return null;
 }
+
+/** Saves a return's JSON as a file to upload on the GST portal. */
+export function downloadJson(json: unknown, name: string) {
+  const blob = new Blob([JSON.stringify(json, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}

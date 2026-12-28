@@ -9,7 +9,7 @@ import { SupplierPaymentForm } from "./suppliers/SupplierPaymentForm";
 import { useSuppliers } from "./suppliers/useSuppliers";
 
 /**
- * Suppliers and what is owed to them: purchases add to it, goods sent back and payments take it
+ * Suppliers and what is owed to them: purchases add to it, purchase returns (debit notes) and payments take it
  * off, the oldest bills paid first. Recording purchases lets a user add and change suppliers;
  * paying them needs its own permission.
  */

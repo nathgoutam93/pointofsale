@@ -80,7 +80,8 @@ describe('credit limits and payment terms', () => {
       available: 0,
       overdue: 0,
       overdueBills: 0,
-      oldestDueDate: null
+      oldestDueDate: null,
+      openingBalance: null
     });
   });
 

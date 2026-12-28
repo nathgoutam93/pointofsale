@@ -27,12 +27,12 @@ export class PurchasesController {
 
   @Get('/purchases')
   async listPurchases(
-    @Query(new ZodValidationPipe(appContract.purchases.list.query)) { branchId, supplierId }: Parsed<typeof appContract.purchases.list.query>,
+    @Query(new ZodValidationPipe(appContract.purchases.list.query)) { branchId, ...filters }: Parsed<typeof appContract.purchases.list.query>,
     @Headers() headers: RequestHeaders
   ) {
     const session = getSession(headers);
     await this.access.requireAnyPermission(session, COST_PERMISSIONS);
-    return this.purchases.listPurchases(session, branchId, supplierId);
+    return this.purchases.listPurchases(session, branchId, filters);
   }
 
   @Get('/purchases/:id')

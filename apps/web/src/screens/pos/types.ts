@@ -29,6 +29,8 @@ export type CartLine = {
 
 export type PostPaymentSummary = {
   invoiceId: string;
+  /** When what is still owed falls due (a credit bill); printed with the terms. */
+  dueDate?: string | null;
   invoiceNo: string;
   receiptNo?: string | null;
   createdAt: string;
@@ -49,7 +51,7 @@ export type PostPaymentSummary = {
   gst: InvoiceGst;
 };
 
-export type PaymentMode = "CASH" | "CARD" | "UPI" | "WALLET";
+export type PaymentMode = "CASH" | "CARD" | "UPI" | "WALLET" | "CREDIT_NOTE";
 export type PaymentMethod = PaymentMode | "CREDIT";
 
 export type LeaveChoice = "save" | "discard" | "stay";

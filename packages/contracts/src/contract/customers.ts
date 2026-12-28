@@ -19,6 +19,9 @@ const customerCreditFields = {
 /** Answered (400, with this code) when a cashier's credit sale would take a customer past their credit limit. */
 export const CREDIT_LIMIT_EXCEEDED = 'CREDIT_LIMIT_EXCEEDED';
 
+/** A customer's opening balance: what they owed (their paper khata) on a date. */
+export const openingBalanceSchema = z.object({ id: z.string().uuid(), amount: z.number(), paid: z.number(), asOf: z.string(), note: z.string().nullable() });
+
 /** What a customer owes, against their limit (see /customers/:id/account). */
 export const customerAccountSchema = z.object({
   customerId: z.string().uuid(),
@@ -31,7 +34,9 @@ export const customerAccountSchema = z.object({
   /** Owed on bills past their due date. */
   overdue: z.number(),
   overdueBills: z.number().int(),
-  oldestDueDate: z.string().datetime().nullable()
+  oldestDueDate: z.string().datetime().nullable(),
+  /** What they owed before the business used this software (counted in outstanding), and how much receipts have paid off it. */
+  openingBalance: openingBalanceSchema.nullable()
 });
 export type CustomerAccount = z.infer<typeof customerAccountSchema>;
 
@@ -64,7 +69,7 @@ export const customerStatementSchema = z.object({
   entries: z.array(
     z.object({
       date: z.string().datetime(),
-      kind: z.enum(['BILL', 'PAYMENT', 'RETURN']),
+      kind: z.enum(['OPENING', 'BILL', 'PAYMENT', 'RETURN']),
       reference: z.string(),
       detail: z.string().nullable(),
       debit: z.number(),
@@ -127,6 +132,37 @@ export const walletTxnSchema = z.object({
 
 /** How a wallet top-up is paid at the counter. */
 export const walletTopupModeSchema = z.enum(['CASH', 'CARD', 'UPI']);
+
+/** How a customer paid what they owe on credit (a receipt; see receiveReceipt). */
+export const customerReceiptModeSchema = z.enum(['CASH', 'CARD', 'UPI', 'BANK_TRANSFER', 'CHEQUE']);
+export type CustomerReceiptMode = z.infer<typeof customerReceiptModeSchema>;
+
+const optionalText = (max: number) =>
+  z.preprocess((value) => (typeof value === 'string' && !value.trim() ? undefined : value), z.string().trim().max(max).optional());
+
+/** Money received from a customer against their credit bills, and the bills it paid. */
+export const customerReceiptSchema = z.object({
+  id: z.string().uuid(),
+  receiptNo: z.string(),
+  branchId: z.string().uuid(),
+  customerId: z.string().uuid(),
+  amount: z.number(),
+  mode: customerReceiptModeSchema,
+  reference: z.string().nullable(),
+  note: z.string().nullable(),
+  /** What went to the customer's wallet because no bill was left to pay. */
+  advance: z.number(),
+  createdByName: z.string(),
+  createdAt: z.string().datetime(),
+  cancelledAt: z.string().datetime().nullable(),
+  cancelledByName: z.string().nullable(),
+  cancelReason: z.string().nullable(),
+  /** The bills paid; invoiceId null for the opening balance. */
+  allocations: z.array(z.object({ invoiceId: z.string().uuid().nullable(), invoiceNo: z.string(), amount: z.number() })),
+  /** What the customer owes across their unpaid bills after this receipt. */
+  outstandingAfter: z.number().optional()
+});
+export type CustomerReceipt = z.infer<typeof customerReceiptSchema>;
 
 export const customersRoutes = c.router({
   list: {
@@ -222,6 +258,54 @@ export const customersRoutes = c.router({
     query: z.object({ branchId: z.string().uuid().optional() }),
     body: z.object({ amount: moneySchema.positive(), mode: walletTopupModeSchema, reference: z.string().trim().max(100).optional() }),
     responses: { 200: walletTxnSchema }
+  },
+  /**
+   * Money received from a customer against what they owe: it pays their unpaid bills, oldest
+   * first, or only the bills in `invoiceIds` in that order; the rest goes to their wallet as an
+   * advance. Cash must be taken on an open register at its branch (it goes in the drawer);
+   * other modes may be recorded anywhere. Not on a fallback counter.
+   */
+  receiveReceipt: {
+    method: 'POST',
+    path: '/customers/:id/receipts',
+    query: z.object({ branchId: z.string().uuid().optional() }),
+    body: z.object({
+      amount: moneySchema.positive(),
+      mode: customerReceiptModeSchema,
+      reference: optionalText(100),
+      note: optionalText(300),
+      invoiceIds: z.array(z.string().uuid()).max(200).optional()
+    }),
+    responses: { 200: customerReceiptSchema }
+  },
+  /**
+   * Admins only: what the customer owed before the business used this software, as of a date
+   * (not in the future). Receipts pay it first; it can't be set below what they have paid.
+   */
+  setOpeningBalance: {
+    method: 'PUT',
+    path: '/customers/:id/opening-balance',
+    query: z.object({ branchId: z.string().uuid().optional() }),
+    body: z.object({ amount: moneySchema.min(0), asOf: calendarDateSchema, note: optionalText(200) }),
+    responses: { 200: openingBalanceSchema }
+  },
+  /** A customer's receipts, newest first. */
+  listReceipts: {
+    method: 'GET',
+    path: '/customers/:id/receipts',
+    query: z.object({ branchId: z.string().uuid().optional() }),
+    responses: { 200: z.array(customerReceiptSchema) }
+  },
+  /**
+   * Admins only: cancels a receipt entered by mistake, with a reason. Its bills owe again and its
+   * advance is taken back from the wallet. A cash receipt only while its register is open.
+   */
+  cancelReceipt: {
+    method: 'POST',
+    path: '/customers/:id/receipts/:receiptId/cancel',
+    query: z.object({ branchId: z.string().uuid().optional() }),
+    body: z.object({ reason: z.string().trim().min(3, 'Say why the receipt is cancelled').max(200) }),
+    responses: { 200: customerReceiptSchema }
   },
   /** Admins only: corrects a wallet balance up (positive) or down (negative), with a reason. No money changes hands. */
   adjustWallet: {

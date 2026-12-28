@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Prisma, StockTxnType } from '@prisma/client';
+import { afterCursor, newestFirst, type PageQuery } from '../common/paging';
 import { PrismaService } from '../prisma.service';
 import type { SessionUser } from '../common/types';
 import { toNumber, round2, round3 } from '../common/numbers';
@@ -165,14 +166,36 @@ export class PurchasesService {
   }
 
   /** A branch's purchases, newest first (the latest 200), from one supplier when given. */
-  async listPurchases(session: SessionUser, branchId: string, supplierId?: string) {
+  /** A page of the branch's purchases, newest first, matching the filters. */
+  async listPurchases(
+    session: SessionUser,
+    branchId: string,
+    filters: PageQuery & { supplierId?: string; search?: string; from?: string; to?: string } = { limit: 100 }
+  ) {
     await this.settings.ensureBranchExists(branchId);
     await this.branches.ensureUserHasBranchAccess(session.userId, branchId);
+    const search = filters.search?.trim();
     return this.prisma.purchase.findMany({
-      where: { branchId, ...(supplierId ? { supplierId } : {}) },
+      where: {
+        branchId,
+        ...(filters.supplierId ? { supplierId: filters.supplierId } : {}),
+        AND: [
+          await this.settings.dayRange(filters),
+          afterCursor(filters),
+          search
+            ? {
+                OR: [
+                  { purchaseNo: { contains: search, mode: 'insensitive' as const } },
+                  { supplierName: { contains: search, mode: 'insensitive' as const } },
+                  { supplierInvoiceNo: { contains: search, mode: 'insensitive' as const } }
+                ]
+              }
+            : {}
+        ]
+      },
       include: purchaseInclude,
-      orderBy: { createdAt: 'desc' },
-      take: 200
+      orderBy: newestFirst,
+      take: filters.limit
     });
   }
 

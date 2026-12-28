@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { usePayment } from "./usePayment";
 
-type Props = { total: number; isWalkInSelected: boolean; walletBalance: number };
+type Props = { total: number; isWalkInSelected: boolean; walletBalance: number; creditNoteAllowed?: boolean };
 
 const setup = (props: Partial<Props> = {}) => {
   const hook = renderHook((p: Props) => usePayment(p), {
@@ -102,7 +102,26 @@ describe("payment dialog", () => {
     hook.rerender({ total: 450, isWalkInSelected: true, walletBalance: 1000 });
     expect(hook.result.current.lines).toEqual([]);
     expect(hook.result.current.method).toBe("CASH");
-    expect(hook.result.current.availableMethods.map((m) => m.key)).toEqual(["CASH", "CARD", "UPI"]);
+    expect(hook.result.current.availableMethods.map((m) => m.key)).toEqual(["CASH", "CARD", "UPI", "CREDIT_NOTE"]);
+  });
+
+  it("takes a credit note by its number, never for more than is left, and not on a fallback counter", () => {
+    const hook = setup();
+    act(() => hook.result.current.setMethod("CREDIT_NOTE"));
+    type(hook, "100");
+    act(() => hook.result.current.applyLine());
+    expect(hook.result.current.error).toMatch(/credit note's number/);
+    act(() => hook.result.current.setCreditNoteNo(" CN/1 "));
+    type(hook, "500");
+    act(() => hook.result.current.applyLine());
+    expect(hook.result.current.error).toMatch(/at most what is left/);
+    type(hook, "200");
+    act(() => hook.result.current.applyLine());
+    expect(hook.result.current.lines).toEqual([{ mode: "CREDIT_NOTE", amount: 200, reference: "CN/1" }]);
+
+    hook.rerender({ total: 450, isWalkInSelected: true, walletBalance: 0, creditNoteAllowed: false });
+    expect(hook.result.current.lines).toEqual([]);
+    expect(hook.result.current.availableMethods.map((m) => m.key)).not.toContain("CREDIT_NOTE");
   });
 
   it("edits the typed amount on the keypad", () => {

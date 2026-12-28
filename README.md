@@ -438,6 +438,19 @@ Customers has a statement for any period (bills, payments and returns with the r
 printable, and emailed when online) and an "Owed" view of what everyone owes by age (0–30, 31–60,
 61–90, over 90 days).
 
+Receiving payment (a khata): on a customer, "Receive payment" records money they pay against
+what they owe, by cash, UPI, bank transfer, cheque or card, with a reference and a note. It pays
+their unpaid bills oldest first (or only the bills picked), and anything over is kept as an
+advance in their wallet. Cash needs an open register at the branch and counts in its drawer; other
+modes can be recorded anywhere. An admin can cancel a receipt entered by mistake, which makes its
+bills owe again (not for cash once its register is closed, nor once its advance is spent). Not on
+a fallback counter while it works without the server.
+
+Opening balances: an admin can set what a customer owed before the business started billing
+here (their paper khata's balance) and the date it stood at. It counts as their oldest dues: in
+what they owe, their credit limit, ageing (from its date) and statement, and receipts pay it
+first (or when picked). It can be changed later, but not below what receipts have paid off it.
+
 Who may do what, where (`apps/api/src/common/access.service.ts`):
 - **Selling** (POS checkout, returns, taking payments) happens at the branch of the open register.
 - **Managing a branch** (inventory, customers, sales and returns history, branch settings,
@@ -449,10 +462,49 @@ Who may do what, where (`apps/api/src/common/access.service.ts`):
 - **Transfers:** anyone with access to the receiving branch receives a transfer; sending and
   calling one back need "Send transfers".
 
-Returns on a bill not yet paid in full (a credit or part-paid sale) first lower what the customer
-still owes; only the rest is refunded. A credit sale returned in full owes nothing and gets
-nothing back. The register expects only the cash actually handed back, and the return receipt
-shows both parts.
+Credit notes (goods taken back against a bill, screen "Credit Notes"): the value first comes off
+what is still owed on that bill, then, for a customer on file, off their opening balance and other
+unpaid bills, oldest first. What is left is refunded (cash, UPI or bank transfer, with a
+reference), kept as an advance in their wallet (the default for customers on file), or kept for
+replacement goods: the replacement bill is paid with "Credit note" and the note's number, at the
+POS or when settling, and what isn't used stays on the note. A buyer not on file gets a refund or
+replacement goods. The register expects only the cash actually handed back. The printed credit
+note carries what Rule 53(1A) asks for (the original invoice's number and date, the seller's and
+a registered buyer's GSTIN, the value and tax) and not how it was settled. A credit note on a tax
+invoice to a registered buyer is refused after 30 November following that invoice's financial
+year (Section 34(2)). On a fallback counter the other bills are left alone and only cash is
+refunded.
+
+Cancelling a bill (Sales → Cancel Invoice): it keeps its number with status Cancelled (GSTR-1
+lists it as cancelled), its stock goes back, and what was paid goes back: wallet payments to the
+wallet, the rest refunded in cash (from the canceller's open register), by UPI or bank transfer,
+or kept as an advance. Cashiers allowed to cancel: unpaid bills on the day they were made.
+Admins: any bill until its month's GSTR-1 is marked filed (GST Returns → GSTR-1 → Mark as Filed),
+confirming it isn't filed yet once the 11th of the next month has passed; a business can set a
+stricter limit in days. A filed month's bills, bills with credit notes, and bills paid by a credit
+note offer "Make Credit Note" instead; a bill paid by a customer receipt needs the receipt
+cancelled first. Marking and unmarking a month filed are in the activity log.
+
+Purchase returns (a purchase's details on Purchases, "Save Purchase Return"): the goods leave
+the branch's stock, the GST comes off input tax credit in GSTR-3B, and the value comes off what
+the supplier is owed (shown as "Debit note" in their statement). Each prints as an A4 debit note
+for the supplier: our name, address and GSTIN, theirs, their invoice number and date, the lines
+with quantity, taxable value, rate and GST, the total and the reason. Save it as PDF from the print
+dialog to email it. Purchase returns stay out of GSTR-1: the supplier reports their credit note.
+
+Getting paid (Settings → "How customers pay you"): the business's bank account (holder, bank,
+number, IFSC, branch, type) and UPI ID, with an optional account per branch in that branch's
+settings (it replaces the business's whole, never field by field). "Print bank details on bills"
+prints them near the bottom of every tax invoice, A4 and receipt; "Print a payment QR" adds a UPI
+QR for what the bill still owes (none once it is paid), drawn by the app itself, so it prints
+offline. A credit bill also prints "Credit terms: 30 days · Due: …" from the customer's payment
+terms. Emailed bills carry the bank details and terms but no QR (mail apps strip the image).
+
+Unregistered buyers: the branch's stand-in customer is "Unregistered buyer", and bills print a
+name only when one was typed (an A4 tax invoice without one says "Buyer: Unregistered (B2C)"; a
+receipt slip prints no customer line). A tax invoice of ₹50,000 or more to a buyer without a GSTIN
+needs their name and address (Rule 46): typed at the POS, or the address saved on the customer.
+The address and state then print on the bill.
 
 Your data (Settings → Your data, admins): a sales register for any period as CSV (invoices and
 credit notes with the tax split, paid and owed), and, online, the whole business as a backup file
@@ -510,6 +562,13 @@ Email (online server: `SMTP_URL` and `MAIL_FROM`; `MAIL_TRANSPORT=log` prints em
 - Receipt fetch by id or invoice
 - Counters per branch (set up by admins in Settings → Branches): each counter runs its own register and cash drawer, so several cashiers can sell in a branch at once
 - GST invoice and credit note numbers per counter: `{branch code}/{counter}/{YY}/{count}`, e.g. `MAI/1/26/00001` and credit notes `MAIR/1/26/00001` (branch codes are exactly 3 letters or digits; the count restarts every April)
+- Registers on Reports: sales, purchases, credit notes and debit notes for a financial year (April to March) or any dates up to three years, one row per document with the GST split, the other party's GSTIN and its status; printed, or as CSV (`GET /reports/registers/:kind`, `GET /exports/registers/:kind.csv`, admins)
+- Quarterly (QRMP) GST filers (Settings → GSTR-1 filing): IFF for a quarter's first two months on the GST screen (B2B invoices up to ₹50 lakh a month and their credit notes, in the GSTR-1 layout); once an IFF is marked filed, the quarter's GSTR-1 leaves those out
+- Sales, Credit Notes and Purchases narrow to a financial year or custom dates on the server; searching a bill number reaches every year
+- GSTR-1 as Offline Tool CSVs (b2b, b2cl, b2cs, cdnr, cdnur, exemp, hsn(b2b), hsn(b2c), docs) in a zip beside the JSON, from the same figures, with a READ-ME of the checks
+- GSTR-9 working report on the GST screen: a GSTIN's financial year, Tables 4, 5, 6, 7, 9 (tax payable), 17 and 18, and each month for reconciling; CSV and print. Not the return: tax paid comes from the GSTR-3Bs filed
+- Activity (admins): every change is kept, never deleted (GST Rule 56(8)); the screen opens on the last 90 days, with any financial year or dates a choice away
+- Debit note numbers per branch for purchase returns: `{branch code}D/{YY}/{count}`, e.g. `MAID/26/00001` (returns made before had `PRT-MAI-000001`, kept as they were)
 
 ## UI Flow
 - If no active session: login screen is shown.

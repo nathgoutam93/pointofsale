@@ -6,6 +6,7 @@ import {
   branchCodeProblem,
   documentNumber,
   documentSeries,
+  creditNoteGstDeadline,
   financialYearCode,
   financialYearLabel,
   financialYearStart,
@@ -108,6 +109,9 @@ describe('supply type and HSN', () => {
 describe('document numbers', () => {
   it('works out the April-March financial year', () => {
     expect(financialYearStart(2026, 3)).toBe(2025);
+    // Section 34(2): credit notes cut the tax only until 30 November after the invoice's year.
+    expect(creditNoteGstDeadline('2026-03-31')).toBe('2026-11-30');
+    expect(creditNoteGstDeadline('2026-04-01')).toBe('2027-11-30');
     expect(financialYearStart(2026, 4)).toBe(2026);
     expect(financialYearStart(2027, 1)).toBe(2026);
     expect(financialYearCode(2026)).toBe('2627');

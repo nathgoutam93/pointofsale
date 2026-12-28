@@ -273,6 +273,16 @@ export function financialYearStart(year: number, month: number) {
   return month >= 4 ? year : year - 1;
 }
 
+/**
+ * The last day (YYYY-MM-DD) a credit note may cut the GST on an invoice made on `invoiceDay`
+ * (YYYY-MM-DD, the business's calendar): 30 November after the end of that financial year
+ * (Section 34(2); the annual return can close it sooner, which is not tracked here).
+ */
+export function creditNoteGstDeadline(invoiceDay: string) {
+  const [year, month] = invoiceDay.split('-').map(Number);
+  return `${financialYearStart(year, month) + 1}-11-30`;
+}
+
 /** 2026 → "2627" (the 2026-27 financial year), as GST returns name it. */
 export function financialYearCode(startYear: number) {
   const two = (value: number) => String(((value % 100) + 100) % 100).padStart(2, '0');
@@ -296,6 +306,14 @@ export function documentYearCode(startYear: number) {
  */
 export function documentSeries(branchCode: string, counterNumber: number, kind: 'INVOICE' | 'RETURN') {
   return `${branchCode}${kind === 'RETURN' ? 'R' : ''}/${counterNumber}`;
+}
+
+/**
+ * A branch's debit note series (purchase returns): the branch code and D, MAID. Purchases belong
+ * to a branch, not a counter, so there is one series per branch: MAID/26/00001.
+ */
+export function debitNoteSeries(branchCode: string) {
+  return `${branchCode}D`;
 }
 
 /** {series}/{YY}/{5 digits}: MAI/1/26/00001, at most 16 characters (MAIR/99/26/99999). */

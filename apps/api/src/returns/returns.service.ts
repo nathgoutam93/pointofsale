@@ -1,7 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { DocumentKind, InvoiceStatus, PaymentMode, Prisma, StockTxnType, UserRole, WalletTxnType } from '@prisma/client';
-import { invoiceDue, returnLineAmounts, returnRoundOff, splitReturn, type GstAmounts } from '@pos/contracts';
+import { DocumentKind, InvoiceStatus, Prisma, RefundMode, StockTxnType, UserRole, WalletTxnType } from '@prisma/client';
+import { creditNoteGstDeadline, invoiceDue, returnLineAmounts, returnRoundOff, splitReturn, type GstAmounts } from '@pos/contracts';
+import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma.service';
 import type { SessionUser } from '../common/types';
 import { toNumber, round2, round3 } from '../common/numbers';
@@ -35,6 +36,12 @@ function gstAmountsOf(row: StoredGstAmounts): GstAmounts {
   };
 }
 
+/** YYYY-MM-DD of `at` in `timeZone`. */
+function dayIn(at: Date, timeZone: string) {
+  const { year, month, day } = localDate(at, timeZone);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 /** Calendar days from `from` to `to` in `timeZone` (0 on the same day). */
 function calendarDaysBetween(from: Date, to: Date, timeZone: string) {
   const dayNumber = (at: Date) => {
@@ -56,6 +63,15 @@ function sumGstAmounts(rows: GstAmounts[]): GstAmounts {
   );
 }
 
+/** How the rest of a credit note's value was settled, as the audit log says it. */
+const REFUND_WORDS: Record<RefundMode, string> = {
+  CASH: 'back in cash',
+  UPI: 'back by UPI',
+  BANK_TRANSFER: 'back by bank transfer',
+  WALLET: 'kept as advance in the wallet',
+  REPLACEMENT: 'kept for replacement goods'
+};
+
 @Injectable()
 export class ReturnsService {
   constructor(
@@ -64,18 +80,19 @@ export class ReturnsService {
     private readonly stock: StockService,
     private readonly customers: CustomersService,
     private readonly registers: RegistersService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
+    private readonly settings: SettingsService
   ) {}
 
   async createReturn(
     session: SessionUser,
     saleInvoiceId: string,
-    input: { lines: Array<{ saleLineId: string; qty: number }>; refundMode: 'CASH' | 'WALLET'; reason: string }
+    input: { lines: Array<{ saleLineId: string; qty: number }>; refundMode: RefundMode; refundReference?: string; reason: string }
   ) {
     const sessionBranchId = requireSessionBranchId(session);
     return this.prisma.$transaction(async (tx) => {
-      if (input.refundMode !== PaymentMode.CASH && input.refundMode !== PaymentMode.WALLET) {
-        throw new BadRequestException('Return refund mode must be CASH or WALLET');
+      if (!Object.values(RefundMode).includes(input.refundMode)) {
+        throw new BadRequestException('Choose how the rest is settled: cash, UPI, bank transfer, advance or replacement');
       }
       const reason = input.reason?.trim() ?? '';
       if (reason.length < 3) {
@@ -90,8 +107,8 @@ export class ReturnsService {
         where: { id: saleInvoiceId },
         include: {
           lines: { include: { returnLines: true } },
-          returns: { select: { totalAmount: true, refundAmount: true, roundOff: true } },
-          customer: { select: { isWalkIn: true } },
+          returns: { select: { totalAmount: true, refundAmount: true, otherBillsAdjusted: true, roundOff: true } },
+          customer: { select: { id: true, isWalkIn: true } },
           branch: { select: { name: true } }
         }
       });
@@ -105,12 +122,23 @@ export class ReturnsService {
       if (invoice.status === InvoiceStatus.CANCELLED) {
         throw new BadRequestException(`Invoice ${invoice.invoiceNo} is cancelled`);
       }
+      const business = await tx.businessSettings.findUnique({ where: { id: 'default' }, select: { returnWindowDays: true, timezone: true } });
+      const timeZone = business?.timezone ?? 'Asia/Kolkata';
+      // Section 34(2): a credit note cuts the tax on a registered buyer's tax invoice only until
+      // 30 November after the invoice's financial year. After that their input credit is settled.
+      if (invoice.documentType === 'TAX_INVOICE' && invoice.buyerGstin) {
+        const deadline = creditNoteGstDeadline(dayIn(invoice.createdAt, timeZone));
+        if (dayIn(new Date(), timeZone) > deadline) {
+          throw new BadRequestException(
+            `${invoice.invoiceNo} is a tax invoice to ${invoice.buyerGstin}: GST on it could be reduced by a credit note only until ${deadline} (Section 34(2)). Settle this with the buyer outside GST.`
+          );
+        }
+      }
       // Past the business's return window only an admin may take goods back.
       if (session.role !== UserRole.ADMIN) {
-        const business = await tx.businessSettings.findUnique({ where: { id: 'default' }, select: { returnWindowDays: true, timezone: true } });
         const windowDays = business?.returnWindowDays;
         if (windowDays !== null && windowDays !== undefined) {
-          const age = calendarDaysBetween(invoice.createdAt, new Date(), business?.timezone ?? 'Asia/Kolkata');
+          const age = calendarDaysBetween(invoice.createdAt, new Date(), timeZone);
           if (age > windowDays) {
             throw new BadRequestException(
               `${invoice.invoiceNo} is ${age} days old; cashiers can take goods back within ${windowDays === 0 ? 'the same day' : `${windowDays} ${windowDays === 1 ? 'day' : 'days'}`}. Ask an admin.`
@@ -201,15 +229,55 @@ export class ReturnsService {
       const grandTotal = toNumber(invoice.grandTotal);
       const paidTotal = toNumber(invoice.paidTotal);
       const creditedTotal = toNumber(invoice.creditedTotal);
-      const { dueAdjusted, refundAmount } = splitReturn(totalAmount, invoiceDue({ grandTotal, paidTotal, creditedTotal }));
-      // Never refund more than the customer paid for this invoice in total.
-      const refundedBefore = round2(invoice.returns.reduce((acc, r) => acc + toNumber(r.refundAmount), 0));
-      if (refundAmount > round2(Math.min(paidTotal, grandTotal) - refundedBefore) + 1e-9) {
+      const split = splitReturn(totalAmount, invoiceDue({ grandTotal, paidTotal, creditedTotal }));
+      const dueAdjusted = split.dueAdjusted;
+      // Never give back (or move to other bills) more than the customer paid for this invoice.
+      const refundedBefore = round2(invoice.returns.reduce((acc, r) => acc + toNumber(r.refundAmount) + toNumber(r.otherBillsAdjusted), 0));
+      if (split.refundAmount > round2(Math.min(paidTotal, grandTotal) - refundedBefore) + 1e-9) {
         throw new BadRequestException('Refund would be more than was paid for this invoice');
       }
-      if (refundAmount > 0 && input.refundMode === PaymentMode.WALLET) {
-        this.customers.assertHasWallet(invoice.customer);
-        if (isFallback()) throw new BadRequestException("While working offline, refunds are in cash: the wallet needs the server.");
+
+      // What is left comes off the customer's other unpaid bills next: their opening balance
+      // first, then the oldest bills. Not for the walk-in customer, and not offline.
+      let refundAmount = split.refundAmount;
+      const otherAllocations: Array<{ invoiceId?: string; openingBalanceId?: string; amount: number; label: string }> = [];
+      if (refundAmount > 0 && !invoice.customer.isWalkIn && !isFallback()) {
+        await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${invoice.customerId} FOR UPDATE`;
+        const opening = await tx.customerOpeningBalance.findUnique({ where: { customerId: invoice.customerId } });
+        const openingDue = opening ? round2(toNumber(opening.amount) - toNumber(opening.paidTotal)) : 0;
+        if (opening && openingDue > 0) {
+          const amount = round2(Math.min(openingDue, refundAmount));
+          await tx.customerOpeningBalance.update({ where: { id: opening.id }, data: { paidTotal: { increment: amount } } });
+          otherAllocations.push({ openingBalanceId: opening.id, amount, label: 'opening balance' });
+          refundAmount = round2(refundAmount - amount);
+        }
+        const others = await tx.saleInvoice.findMany({
+          where: { customerId: invoice.customerId, id: { not: invoice.id }, status: { in: [InvoiceStatus.DRAFT, InvoiceStatus.PARTIALLY_SETTLED] } },
+          select: { id: true, invoiceNo: true, grandTotal: true, paidTotal: true, creditedTotal: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+        });
+        for (const other of others) {
+          if (refundAmount <= 0) break;
+          await tx.$queryRaw`SELECT id FROM "SaleInvoice" WHERE id = ${other.id} FOR UPDATE`;
+          const due = invoiceDue({ grandTotal: toNumber(other.grandTotal), paidTotal: toNumber(other.paidTotal), creditedTotal: toNumber(other.creditedTotal) });
+          const amount = round2(Math.min(due, refundAmount));
+          if (amount <= 0) continue;
+          const credited = round2(toNumber(other.creditedTotal) + amount);
+          await tx.saleInvoice.update({
+            where: { id: other.id },
+            data: { creditedTotal: credited, status: round2(toNumber(other.paidTotal) + credited) >= toNumber(other.grandTotal) ? InvoiceStatus.SETTLED : InvoiceStatus.PARTIALLY_SETTLED }
+          });
+          otherAllocations.push({ invoiceId: other.id, amount, label: other.invoiceNo });
+          refundAmount = round2(refundAmount - amount);
+        }
+      }
+      const otherBillsAdjusted = round2(otherAllocations.reduce((sum, a) => sum + a.amount, 0));
+
+      if (refundAmount > 0) {
+        if (input.refundMode === RefundMode.WALLET) this.customers.assertHasWallet(invoice.customer);
+        if (isFallback() && input.refundMode !== RefundMode.CASH) {
+          throw new BadRequestException('While working offline, what is handed back is cash: the other ways need the server.');
+        }
       }
       if (dueAdjusted > 0) {
         const credited = round2(creditedTotal + dueAdjusted);
@@ -243,9 +311,12 @@ export class ReturnsService {
           sgstTotal: total((line) => line.sgstAmount),
           igstTotal: total((line) => line.igstAmount),
           dueAdjusted,
+          otherBillsAdjusted,
           refundAmount,
           refundMode: input.refundMode,
+          refundReference: refundAmount > 0 ? input.refundReference?.trim() || null : null,
           reason,
+          allocations: { create: otherAllocations.map(({ invoiceId, openingBalanceId, amount }) => ({ invoiceId, openingBalanceId, amount })) },
           createdBy: session.userId,
           createdByName: author.username,
           registerSessionId: session.registerId,
@@ -277,7 +348,7 @@ export class ReturnsService {
         })
       );
 
-      if (refundAmount > 0 && input.refundMode === PaymentMode.WALLET) {
+      if (refundAmount > 0 && input.refundMode === RefundMode.WALLET) {
         const wallet = await tx.walletAccount.findUnique({ where: { customerId: invoice.customerId } });
         if (!wallet) throw new NotFoundException('Wallet not found');
 
@@ -301,8 +372,8 @@ export class ReturnsService {
           entityType: 'ReturnInvoice',
           entityId: returnInvoice.id,
           branchId: invoice.branchId,
-          summary: `Return ${returnNo} on ${invoice.invoiceNo}: ${totalAmount.toFixed(2)}${refundAmount > 0 ? `, ${refundAmount.toFixed(2)} back in ${input.refundMode.toLowerCase()}` : ''} (${reason})`,
-          details: { returnNo, invoiceNo: invoice.invoiceNo, totalAmount, refundAmount, dueAdjusted, refundMode: input.refundMode, reason }
+          summary: `Credit note ${returnNo} on ${invoice.invoiceNo}: ${totalAmount.toFixed(2)}${otherBillsAdjusted > 0 ? `, ${otherBillsAdjusted.toFixed(2)} off ${otherAllocations.map((a) => a.label).join(', ')}` : ''}${refundAmount > 0 ? `, ${refundAmount.toFixed(2)} ${REFUND_WORDS[input.refundMode]}` : ''} (${reason})`,
+          details: { returnNo, invoiceNo: invoice.invoiceNo, totalAmount, refundAmount, dueAdjusted, otherBillsAdjusted, refundMode: input.refundMode, reason }
         },
         tx
       );
@@ -311,25 +382,24 @@ export class ReturnsService {
   }
 
   /** A page of the branch's returns, newest first. */
-  async listReturns(branchId: string, filters: PageQuery & { search?: string } = { limit: 100 }) {
+  async listReturns(branchId: string, filters: PageQuery & { search?: string; from?: string; to?: string } = { limit: 100 }) {
     const search = filters.search?.trim();
     const returns = await this.prisma.returnInvoice.findMany({
       where: {
         saleInvoice: { branchId },
-        ...afterCursor(filters),
-        ...(search
-          ? {
-              AND: [
-                {
-                  OR: [
-                    { returnNo: { contains: search, mode: 'insensitive' as const } },
-                    { saleInvoice: { invoiceNo: { contains: search, mode: 'insensitive' as const } } },
-                    { saleInvoice: { customerName: { contains: search, mode: 'insensitive' as const } } }
-                  ]
-                }
-              ]
-            }
-          : {})
+        AND: [
+          await this.settings.dayRange(filters),
+          afterCursor(filters),
+          search
+            ? {
+                OR: [
+                  { returnNo: { contains: search, mode: 'insensitive' as const } },
+                  { saleInvoice: { invoiceNo: { contains: search, mode: 'insensitive' as const } } },
+                  { saleInvoice: { customerName: { contains: search, mode: 'insensitive' as const } } }
+                ]
+              }
+            : {}
+        ]
       },
       take: filters.limit,
       include: {
@@ -353,8 +423,11 @@ export class ReturnsService {
       totalAmount: row.totalAmount,
       roundOff: row.roundOff,
       dueAdjusted: row.dueAdjusted,
+      otherBillsAdjusted: row.otherBillsAdjusted,
       refundAmount: row.refundAmount,
       refundMode: row.refundMode,
+      refundReference: row.refundReference,
+      replacementUsed: row.replacementUsed,
       reason: row.reason,
       createdByName: row.createdByName,
       createdAt: row.createdAt,
@@ -379,6 +452,7 @@ export class ReturnsService {
             customer: { select: { name: true } }
           }
         },
+        allocations: { select: { amount: true, invoice: { select: { invoiceNo: true } } } },
         lines: {
           include: {
             saleLine: {
@@ -406,18 +480,31 @@ export class ReturnsService {
       sgstTotal: returnInvoice.sgstTotal,
       igstTotal: returnInvoice.igstTotal,
       dueAdjusted: returnInvoice.dueAdjusted,
+      otherBillsAdjusted: returnInvoice.otherBillsAdjusted,
       refundAmount: returnInvoice.refundAmount,
       refundMode: returnInvoice.refundMode,
+      refundReference: returnInvoice.refundReference,
+      replacementUsed: returnInvoice.replacementUsed,
       reason: returnInvoice.reason,
       createdByName: returnInvoice.createdByName,
       createdAt: returnInvoice.createdAt,
       saleInvoiceNo: returnInvoice.saleInvoice.invoiceNo,
-      customerName: returnInvoice.saleInvoice.customer.name,
+      saleInvoiceDate: returnInvoice.saleInvoice.createdAt,
+      documentType: returnInvoice.saleInvoice.documentType,
+      sellerGstin: returnInvoice.saleInvoice.sellerGstin,
+      sellerStateCode: returnInvoice.saleInvoice.sellerStateCode,
+      placeOfSupplyStateCode: returnInvoice.saleInvoice.placeOfSupplyStateCode,
+      buyerGstin: returnInvoice.saleInvoice.buyerGstin,
+      buyerAddress: returnInvoice.saleInvoice.buyerAddress,
+      // The name on the bill (a walk-in's typed name included), not the customer record's.
+      customerName: returnInvoice.saleInvoice.customerName,
+      otherBills: returnInvoice.allocations.map((a) => ({ invoiceNo: a.invoice?.invoiceNo ?? 'Opening balance', amount: a.amount })),
       lines: returnInvoice.lines.map((line) => ({
         id: line.id,
         saleLineId: line.saleLineId,
         itemId: line.saleLine.item.id,
         itemName: line.saleLine.item.name,
+        hsnCode: line.saleLine.hsnCode,
         qty: line.qty,
         amount: line.amount,
         taxableAmount: line.taxableAmount,

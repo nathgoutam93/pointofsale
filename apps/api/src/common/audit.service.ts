@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { afterCursor, newestFirst } from './paging';
 import type { SessionUser } from './types';
 
 export type AuditInput = {
@@ -49,16 +50,27 @@ export class AuditService {
     return changed;
   }
 
-  /** The newest entries first, `limit` at a time, before `before` (a createdAt) when given. */
-  list(input: { branchIds: string[]; action?: string; entityType?: string; before?: Date; limit: number }) {
+  /**
+   * The newest entries first, `limit` at a time, after the page ending at `before` (and
+   * `beforeId`), within `createdAt` bounds when given. Nothing deletes entries.
+   */
+  list(input: {
+    branchIds: string[];
+    action?: string;
+    entityType?: string;
+    before?: string;
+    beforeId?: string;
+    limit: number;
+    createdAt?: { gte?: Date; lt?: Date };
+  }) {
     return this.prisma.auditEvent.findMany({
       where: {
         OR: [{ branchId: null }, { branchId: { in: input.branchIds } }],
         ...(input.action ? { action: input.action } : {}),
         ...(input.entityType ? { entityType: input.entityType } : {}),
-        ...(input.before ? { createdAt: { lt: input.before } } : {})
+        AND: [input.createdAt ? { createdAt: input.createdAt } : {}, afterCursor({ before: input.before, beforeId: input.beforeId, limit: input.limit })]
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: newestFirst,
       take: input.limit
     });
   }

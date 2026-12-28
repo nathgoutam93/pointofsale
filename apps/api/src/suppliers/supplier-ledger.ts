@@ -22,7 +22,7 @@ export function addDays(date: string, days: number) {
 
 /**
  * A supplier's account. Purchases add what they owe (those recorded before supplier accounts
- * count as paid and stay out); goods sent back and payments take it off. Each return comes off
+ * count as paid and stay out); purchase returns (debit notes) and payments take it off. Each return comes off
  * its own purchase first; payments, and returns beyond what their purchase owes, pay the oldest
  * bills first. A bill is overdue once its due date has passed (`today`, YYYY-MM-DD).
  */
@@ -32,7 +32,7 @@ export function supplierLedger(input: { purchases: LedgerPurchase[]; returns: Le
 
   const movements = [
     ...counted.map((purchase) => ({ kind: 'PURCHASE' as const, id: purchase.id, reference: purchase.supplierInvoiceNo ? `${purchase.purchaseNo} (bill ${purchase.supplierInvoiceNo})` : purchase.purchaseNo, at: purchase.createdAt, change: purchase.grandTotal })),
-    ...input.returns.map((entry) => ({ kind: 'RETURN' as const, id: entry.id, reference: `${entry.returnNo} against ${purchaseNoById.get(entry.purchaseId) ?? 'a purchase'}`, at: entry.createdAt, change: -entry.totalAmount })),
+    ...input.returns.map((entry) => ({ kind: 'RETURN' as const, id: entry.id, reference: `Debit note ${entry.returnNo} against ${purchaseNoById.get(entry.purchaseId) ?? 'a purchase'}`, at: entry.createdAt, change: -entry.totalAmount })),
     ...input.payments.map((payment) => ({ kind: 'PAYMENT' as const, id: payment.id, reference: payment.reference ? `${payment.mode} ${payment.reference}` : payment.mode, at: payment.createdAt, change: -payment.amount }))
   ].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
   let balance = 0;

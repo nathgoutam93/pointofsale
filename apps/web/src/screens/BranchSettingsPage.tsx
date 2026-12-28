@@ -1,4 +1,5 @@
 import { CrashReportsSetting } from "../components/CrashReportsChoice";
+import { bankDetailsForm } from "./settings/BankDetailsFields";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -123,7 +124,8 @@ export function BranchSettingsPage() {
     invoiceCss: "",
     receiptCss: "",
     gstin: "",
-    stateCode: ""
+    stateCode: "",
+    bank: bankDetailsForm(null)
   });
   const [businessForm, setBusinessForm] = useState<BusinessSettingsForm>({
     name: "",
@@ -134,8 +136,13 @@ export function BranchSettingsPage() {
     timezone: "Asia/Kolkata",
     hsnMinDigits: 4,
     returnWindowDays: "",
+    cancelWithinDays: "",
+    gstFilingFrequency: "MONTHLY",
     roundOffMode: "NONE",
     allowNegativeStock: false,
+    bank: bankDetailsForm(null),
+    printBankDetails: false,
+    printPaymentQr: false,
     scaleEnabled: false,
     scalePrefix: "2",
     scaleItemDigits: "6",
@@ -171,8 +178,13 @@ export function BranchSettingsPage() {
       timezone: businessSettings.data.timezone,
       hsnMinDigits: businessSettings.data.hsnMinDigits === 6 ? 6 : 4,
       returnWindowDays: businessSettings.data.returnWindowDays === null ? "" : String(businessSettings.data.returnWindowDays),
+      cancelWithinDays: businessSettings.data.cancelWithinDays === null ? "" : String(businessSettings.data.cancelWithinDays),
+      gstFilingFrequency: businessSettings.data.gstFilingFrequency,
       roundOffMode: businessSettings.data.roundOffMode ?? "NONE",
       allowNegativeStock: businessSettings.data.allowNegativeStock ?? false,
+      bank: bankDetailsForm(businessSettings.data.bankDetails),
+      printBankDetails: businessSettings.data.printBankDetails ?? false,
+      printPaymentQr: businessSettings.data.printPaymentQr ?? false,
       scaleEnabled: !!businessSettings.data.scaleBarcode,
       scalePrefix: businessSettings.data.scaleBarcode?.prefix ?? "2",
       scaleItemDigits: String(businessSettings.data.scaleBarcode?.itemDigits ?? 6),
@@ -196,7 +208,8 @@ export function BranchSettingsPage() {
       invoiceCss: branchSettings.data.invoiceCss ?? "",
       receiptCss: branchSettings.data.receiptCss ?? "",
       gstin: branchSettings.data.gstin ?? "",
-      stateCode: branchSettings.data.stateCode ?? ""
+      stateCode: branchSettings.data.stateCode ?? "",
+      bank: bankDetailsForm(branchSettings.data.bankDetails)
     });
   }, [branchSettings.data]);
 

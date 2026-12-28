@@ -1,8 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useMemo, useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { IconTrash } from "../components/icons";
 import { api, apiErrorMessage, authHeaders } from "../lib/api";
 import { BranchPicker } from "../components/BranchPicker";
+import { PeriodPicker } from "../components/PeriodPicker";
+import { periodQuery, type Period } from "../lib/period";
 import { useManagedBranch } from "../lib/branch";
 import { inr, requireManagementSession } from "./route-helpers";
 import { ItemPicker } from "./stock/ItemPicker";
@@ -20,7 +22,7 @@ function formatDate(value: string) {
 
 /**
  * Goods received from suppliers at this branch. Saving adds the stock, sets each item's cost to
- * the price paid, and adds the total with GST to what the supplier is owed. Goods can be sent back from a purchase's details.
+ * the price paid, and adds the total with GST to what the supplier is owed. Purchase returns are made from a purchase's details.
  */
 export function PurchasesPage() {
   requireManagementSession();
@@ -44,14 +46,34 @@ export function PurchasesPage() {
     },
   });
 
-  const purchases = useQuery({
-    queryKey: ["purchases", branchId],
-    queryFn: async () => {
-      const res = await api.purchases.list({ query: { branchId: branchId }, extraHeaders: authHeaders() });
+  // Purchases a page at a time, newest first, narrowed on the server by number, supplier and period.
+  const [search, setSearch] = useState("");
+  const [serverSearch, setServerSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setServerSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const [period, setPeriod] = useState<Period>({});
+  const PURCHASES_PAGE = 100;
+  const purchasePages = useInfiniteQuery({
+    queryKey: ["purchases", branchId, serverSearch, period.from ?? "", period.to ?? ""],
+    enabled: Boolean(branchId),
+    initialPageParam: null as { before: string; beforeId: string } | null,
+    queryFn: async ({ pageParam }) => {
+      const res = await api.purchases.list({
+        query: { branchId, limit: PURCHASES_PAGE, ...(serverSearch ? { search: serverSearch } : {}), ...periodQuery(period), ...(pageParam ?? {}) },
+        extraHeaders: authHeaders(),
+      });
       if (res.status !== 200) throw new Error("Failed to load purchases");
       return res.body;
     },
+    getNextPageParam: (lastPage) => {
+      const last = lastPage[lastPage.length - 1];
+      return lastPage.length === PURCHASES_PAGE && last ? { before: last.createdAt, beforeId: last.id } : undefined;
+    },
   });
+  const purchases = { isLoading: purchasePages.isLoading, data: purchasePages.data?.pages.flat() };
+  const narrowed = Boolean(serverSearch || period.from || period.to);
 
   const lineIds = useMemo(() => new Set(lines.map((line) => line.itemId)), [lines]);
   const total = lines.reduce((sum, line) => sum + (Number(line.qty) || 0) * (Number(line.unitCost) || 0), 0);
@@ -310,13 +332,17 @@ export function PurchasesPage() {
       </form>
 
       <div className="card overflow-hidden" data-tour="purchases-recent">
-        <div className="border-b border-slate-200 p-5">
-          <h3 className="text-sm font-semibold text-slate-900">Recent Purchases</h3>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-5">
+          <h3 className="text-sm font-semibold text-slate-900">Purchases</h3>
+          <div className="grid w-full gap-2 text-sm sm:w-auto sm:grid-cols-[16rem_14rem]">
+            <input className="field" placeholder="Search by purchase, supplier or their invoice" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <PeriodPicker label="Purchases from" value={period} onChange={setPeriod} />
+          </div>
         </div>
         {purchases.isLoading ? (
           <p className="p-5 text-sm text-slate-500">Loading purchases...</p>
         ) : (purchases.data ?? []).length === 0 ? (
-          <p className="p-5 text-sm text-slate-500">No purchases at this branch yet.</p>
+          <p className="p-5 text-sm text-slate-500">{narrowed ? "No purchases match." : "No purchases at this branch yet."}</p>
         ) : (
           <ul className="divide-y divide-slate-100">
             {(purchases.data ?? []).map((purchase) => (
@@ -356,6 +382,13 @@ export function PurchasesPage() {
                 )}
               </li>
             ))}
+            {purchasePages.hasNextPage ? (
+              <li className="p-3">
+                <button type="button" className="btn-secondary w-full" disabled={purchasePages.isFetchingNextPage} onClick={() => void purchasePages.fetchNextPage()}>
+                  {purchasePages.isFetchingNextPage ? "Loading…" : "Load older purchases"}
+                </button>
+              </li>
+            ) : null}
           </ul>
         )}
       </div>

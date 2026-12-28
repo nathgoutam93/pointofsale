@@ -28,6 +28,7 @@ export function useCheckout({
   customer,
   placeOfSupplyChoice,
   reference,
+  walkInCustomerAddress,
   orderDiscounts,
   draftStorageKey,
   activeDraftIdRef,
@@ -49,6 +50,8 @@ export function useCheckout({
   /** The state the goods are shipped to, when that counts; null for the branch's own. */
   placeOfSupplyChoice: string | null;
   reference: string;
+  /** An unregistered buyer's address, for a tax invoice of ₹50,000 or more (Rule 46). */
+  walkInCustomerAddress: string;
   orderDiscounts: DiscountInput[];
   draftStorageKey: string;
   activeDraftIdRef: MutableRefObject<string | null>;
@@ -78,6 +81,7 @@ export function useCheckout({
       customerId: selected,
       walkInCustomerName: isWalkInSelected ? normalizedWalkInCustomerName || null : null,
       walkInCustomerPhone: isWalkInSelected ? normalizedWalkInCustomerPhone || null : null,
+      walkInCustomerAddress: isWalkInSelected ? walkInCustomerAddress.trim() || null : null,
       // Only a shipped regular sale names one; otherwise the server uses the branch's state.
       placeOfSupplyStateCode: placeOfSupplyChoice ?? undefined,
       reference: !isWalkInSelected && reference.trim() ? reference.trim() : undefined,
@@ -98,7 +102,7 @@ export function useCheckout({
 
   const checkout = useMutation({
     mutationFn: async (payload: {
-      payments: Array<{ mode: PaymentMode; amount: number; tendered?: number }>;
+      payments: Array<{ mode: PaymentMode; amount: number; tendered?: number; reference?: string }>;
     }) => {
       const body = { ...buildSaleBody(), payments: payload.payments };
       const fingerprint = JSON.stringify(body);
@@ -138,6 +142,7 @@ export function useCheckout({
       setPostPayment({
         invoiceId: result.invoice.id,
         invoiceNo: result.invoice.invoiceNo,
+        dueDate: result.invoice.dueDate ?? null,
         receiptNo: result.receipt?.receiptNo ?? null,
         createdAt: result.receipt?.createdAt ?? result.invoice.createdAt,
         customerName: result.invoice.customerName,

@@ -1,5 +1,5 @@
-import { BadRequestException, Controller, Get, Headers, Query, Res, UseGuards } from '@nestjs/common';
-import { salesExportQuerySchema } from '@pos/contracts';
+import { BadRequestException, Controller, Get, Headers, Param, Query, Res, UseGuards } from '@nestjs/common';
+import { registerKindSchema, registerQuerySchema, salesExportQuerySchema, type RegisterKind } from '@pos/contracts';
 import { createReadStream } from 'fs';
 import { rm } from 'fs/promises';
 import type { ServerResponse } from 'http';
@@ -11,6 +11,10 @@ import { PrismaService } from '../prisma.service';
 import { currentBusiness } from '../tenancy/tenant-context';
 import { type Parsed, ZodValidationPipe } from '../validation/zod-validation.pipe';
 import { ExportsService } from './exports.service';
+import { registerCsv, DocumentRegistersService } from './registers';
+
+/** A register covers at most three years (a financial year is 365 or 366 days). */
+const REGISTER_MAX_DAYS = 3 * 366;
 
 const fileDay = () => new Date().toISOString().slice(0, 10);
 
@@ -28,7 +32,8 @@ export class ExportsController {
     private readonly exports: ExportsService,
     private readonly access: AccessService,
     private readonly branches: BranchesService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly registers: DocumentRegistersService
   ) {}
 
   /**
@@ -67,5 +72,37 @@ export class ExportsController {
     const csv = await this.exports.salesCsv(branchIds, query.from, query.to);
     attachment(res, 'text/csv; charset=utf-8', `sales-${query.from}-to-${query.to}.csv`);
     res.end(csv);
+  }
+
+  /** Admins: a register for a period, one row per document with its tax split. */
+  @Get('/reports/registers/:kind')
+  async register(
+    @Param('kind', new ZodValidationPipe(registerKindSchema)) kind: RegisterKind,
+    @Query(new ZodValidationPipe(registerQuerySchema)) query: Parsed<typeof registerQuerySchema>,
+    @Headers() headers: RequestHeaders
+  ) {
+    return this.registers.register(kind, await this.registerBranches(headers, query), query.from, query.to);
+  }
+
+  /** The same register as CSV, its totals as the last row. */
+  @Get('/exports/registers/:kind.csv')
+  async registerFile(
+    @Param('kind', new ZodValidationPipe(registerKindSchema)) kind: RegisterKind,
+    @Query(new ZodValidationPipe(registerQuerySchema)) query: Parsed<typeof registerQuerySchema>,
+    @Headers() headers: RequestHeaders,
+    @Res() res: ServerResponse
+  ) {
+    const register = await this.registers.register(kind, await this.registerBranches(headers, query), query.from, query.to);
+    attachment(res, 'text/csv; charset=utf-8', `${kind}-register-${query.from}-to-${query.to}.csv`);
+    res.end(registerCsv(register));
+  }
+
+  private async registerBranches(headers: RequestHeaders, query: { branchId?: string; from: string; to: string }) {
+    const session = requireAdminSession(headers);
+    const days = (Date.parse(query.to) - Date.parse(query.from)) / 86_400_000 + 1;
+    if (days > REGISTER_MAX_DAYS) throw new BadRequestException('A register covers at most three years: choose a shorter period.');
+    return query.branchId
+      ? [await this.access.requireBranch(session, query.branchId)]
+      : (await this.branches.listAccessibleBranches(session)).map((branch) => branch.id);
   }
 }

@@ -46,7 +46,7 @@ const same = (a: number, b: number) => Math.abs(round2(a) - round2(b)) < 0.011;
  * made in, and the order decides which line an order discount's last paise go to.
  */
 const close = (a: number, b: number) => Math.abs(round2(a) - round2(b)) < 0.051;
-const ONLINE_ONLY_MODES = new Set(['WALLET']);
+const ONLINE_ONLY_MODES = new Set(['WALLET', 'CREDIT_NOTE']);
 
 type Row = Record<string, unknown>;
 

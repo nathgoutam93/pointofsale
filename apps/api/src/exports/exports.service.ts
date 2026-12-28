@@ -1,36 +1,22 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { APP_VERSION, gstStateLabel } from '@pos/contracts';
-import { InvoiceStatus } from '@prisma/client';
 import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createBackup } from '../backup/local-backup';
+import { InvoiceStatus } from '@prisma/client';
 import { round2, toNumber } from '../common/numbers';
 import { uploadsDir } from '../common/uploads';
 import { PrismaService } from '../prisma.service';
 import { localDate, startOfLocalDay } from '../reports/zoned-dates';
 import { SettingsService } from '../settings/settings.service';
 import { currentBusiness } from '../tenancy/tenant-context';
+import { csvField, SETTLED_AS, STATUS_LABEL } from './registers';
 
 /** One full export at a time per business, and a few an hour: each reads every table. */
 const EXPORTS_PER_HOUR = 6;
 const running = new Set<string>();
 const recent = new Map<string, number[]>();
-
-/** A CSV field: quoted when it has a comma, quote or line break; a leading = + - @ is defused for spreadsheets. */
-function csvField(value: string | number | null | undefined) {
-  if (value === null || value === undefined) return '';
-  let text = String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-const STATUS_LABEL: Record<InvoiceStatus, string> = {
-  DRAFT: 'Unpaid',
-  PARTIALLY_SETTLED: 'Part paid',
-  SETTLED: 'Paid',
-  CANCELLED: 'Cancelled'
-};
 
 /**
  * A business's data to take away: everything, in the local backup format (an offline install
@@ -101,7 +87,7 @@ export class ExportsService {
     ]);
     const header = [
       'Type', 'Date', 'Number', 'Against invoice', 'Branch', 'Customer', 'Phone', 'Buyer GSTIN', 'Place of supply',
-      'Taxable value', 'CGST', 'SGST', 'IGST', 'Round off', 'Total', 'Paid', 'Credited by returns', 'Owed', 'Refunded', 'Status', 'Payments'
+      'Taxable value', 'CGST', 'SGST', 'IGST', 'Round off', 'Total', 'Paid', 'Credited by credit notes', 'Owed', 'Refunded', 'Status', 'Payments'
     ];
     const place = (code: string | null, seller: string | null) => {
       const state = code ?? seller;
@@ -161,7 +147,13 @@ export class ExportsService {
         null,
         toNumber(ret.refundAmount),
         null,
-        toNumber(ret.refundAmount) > 0 ? `Refund ${ret.refundMode} ${toNumber(ret.refundAmount).toFixed(2)}` : ''
+        [
+          toNumber(ret.dueAdjusted) > 0 ? `Off this bill ${toNumber(ret.dueAdjusted).toFixed(2)}` : '',
+          toNumber(ret.otherBillsAdjusted) > 0 ? `Off other bills ${toNumber(ret.otherBillsAdjusted).toFixed(2)}` : '',
+          toNumber(ret.refundAmount) > 0 ? `${SETTLED_AS[ret.refundMode]} ${toNumber(ret.refundAmount).toFixed(2)}${ret.refundReference ? ` (${ret.refundReference})` : ''}` : ''
+        ]
+          .filter(Boolean)
+          .join('; ')
       ]);
     }
     rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));

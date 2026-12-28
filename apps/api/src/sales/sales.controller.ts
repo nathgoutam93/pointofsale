@@ -58,7 +58,15 @@ export class SalesController {
     const session = getSession(headers);
     const branchId = await this.lookupBranch(session, { invoice: id });
     await this.access.requirePermission(session, 'CANCEL_SALES');
-    return this.sales.cancelSale(session, branchId, id, body.reason);
+    return this.sales.cancelSale(session, branchId, id, body);
+  }
+
+  @Get('/sales/:id/cancellation')
+  async cancellation(@Param('id', ParseUUIDPipe) id: string, @Headers() headers: RequestHeaders) {
+    const session = getSession(headers);
+    const branchId = await this.lookupBranch(session, { invoice: id });
+    await this.access.requirePermission(session, 'CANCEL_SALES');
+    return this.sales.cancellationCheck(session, branchId, id);
   }
 
   @Post('/sales/:id/settle')

@@ -14,9 +14,11 @@
   "dependencies": {
     "@pos/types": "workspace:*",
     "@ts-rest/core": "^3.52.1",
+    "qrcode-generator": "^1.4.4",
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "jsqr": "^1.4.0",
     "vitest": "^2"
   }
 }

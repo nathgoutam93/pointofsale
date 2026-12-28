@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { chargesGst, sanitizeReceiptCss } from "@pos/contracts";
+import { chargesGst, sanitizeReceiptCss, invoicePayTo } from "@pos/contracts";
 import { api, authHeaders, uploadSrc } from "../../lib/api";
 import { branchReceiptTemplate } from "../../lib/receipt";
 import { usePrintTemplate } from "../../lib/printing";
@@ -80,9 +80,16 @@ export function useStoreSettings(branchId: string) {
   // How the bill's total is rounded, the same as the server will.
   const roundOffMode = businessSettings.data?.roundOffMode ?? "NONE";
 
+  // How bills ask to be paid: the branch's own bank details, else the business's.
+  const payTo = useMemo(
+    () => (businessSettings.data ? invoicePayTo(businessSettings.data, branchSettings.data) : null),
+    [businessSettings.data, branchSettings.data],
+  );
+
   return {
     branchSettings,
     businessSettings,
+    payTo,
     chargeTax,
     roundOffMode,
     invoiceHeaderLines,

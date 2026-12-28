@@ -37,7 +37,8 @@ async function asCashier() {
 
 describe('server-side pricing', () => {
   const sale = (lines: unknown[], discounts: unknown[] = [], token = ctx.token, branchId = ctx.branch.id, customerId = ctx.walkIn.id) =>
-    t.call('POST', '/sales', token, { branchId, customerId, lines, discounts });
+    // Named, with an address: some of these bills pass ₹50,000 (Rule 46).
+    t.call('POST', '/sales', token, { branchId, customerId, lines, discounts, walkInCustomerName: 'Ramesh', walkInCustomerAddress: '4 Park St' });
 
   it('rejects stale tax, wrong unit sizes, unknown units and prices above list', async () => {
     expect((await sale([phoneLine({ taxRate: 0 })])).status).toBe(400);

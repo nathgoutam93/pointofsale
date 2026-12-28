@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gstinCheckCharacter } from '@pos/contracts';
+import yauzl from 'yauzl';
 import { checkoutBody, line, startApp, type TestApp } from './helpers';
 
 // GST #37: GSTR-1 from real sales and returns, through the API.
@@ -33,7 +34,7 @@ beforeAll(async () => {
   const counter = await sell([line(phone.id, { qty: 2, rate: 1000, taxRate: 18 }), line(rice.id, { qty: 4, rate: 50, taxRate: 0 })], 2560);
   // Shipped to Maharashtra: 1 phone (1000 + 180 IGST) and 150 phones (B2CL: 177,000).
   await sell([line(phone.id, { rate: 1000, taxRate: 18 })], 1180, { placeOfSupplyStateCode: '27' });
-  await sell([line(phone.id, { qty: 150, rate: 1000, taxRate: 18 })], 177000, { placeOfSupplyStateCode: '27' });
+  await sell([line(phone.id, { qty: 150, rate: 1000, taxRate: 18 })], 177000, { placeOfSupplyStateCode: '27', walkInCustomerName: 'Ramesh', walkInCustomerAddress: '4 Park St, Pune' });
   // One phone from the counter sale comes back.
   await t.ok('POST', `/sales/${counter.id}/return`, ctx.token, { refundMode: 'CASH', reason: 'Test return', lines: [{ saleLineId: counter.lines[0].id, qty: 1 }] });
 });
@@ -92,4 +93,48 @@ describe('GSTR-1', () => {
     await t.ok('POST', '/users', admin, { branchId: c.branch.id, username, password: 'cashier-pass-1' });
     expect((await t.call('GET', query(month), await t.login(username, 'cashier-pass-1'))).status).toBe(403);
   });
+
+  it('downloads the same return as Offline Tool CSVs in a zip, for admins', async () => {
+    const path = `/gst/gstr1-offline.zip?gstin=${GSTIN}&from=${month}&to=${month}`;
+    const res = await fetch(t.baseUrl + path, { headers: { authorization: `Bearer ${admin}` } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toBe(`attachment; filename="GSTR1_offline_${GSTIN}_${month}.zip"`);
+    const files = await unzip(Buffer.from(await res.arrayBuffer()));
+    expect([...files.keys()].sort()).toEqual(['READ-ME.txt', 'b2cl.csv', 'b2cs.csv', 'docs.csv', 'exemp.csv', 'hsn(b2c).csv'].sort());
+    const b2cs = files.get('b2cs.csv')!.toString('utf8');
+    expect(b2cs.startsWith('\uFEFFType,Place Of Supply,')).toBe(true);
+    // The counter phone less the one returned, and the small Maharashtra sale.
+    expect(b2cs).toContain('OE,29-Karnataka,,18,1000.00,0.00,');
+    expect(b2cs).toContain('OE,27-Maharashtra,,18,1000.00,0.00,');
+    expect(files.get('b2cl.csv')!.toString('utf8')).toContain(',177000.00,27-Maharashtra,,18,150000.00,0.00,');
+    expect(files.get('READ-ME.txt')!.toString('utf8')).toContain('b2cs.csv: 2 row(s)');
+
+    const ctx = await t.branchWithRegister(admin);
+    const cashier = await t.cashierWithRegister(admin, ctx.branch.id);
+    expect((await fetch(t.baseUrl + path, { headers: { authorization: `Bearer ${cashier.token}` } })).status).toBe(403);
+  });
 });
+
+/** Every file in a zip, by name. */
+function unzip(buffer: Buffer) {
+  return new Promise<Map<string, Buffer>>((resolve, reject) => {
+    const files = new Map<string, Buffer>();
+    yauzl.fromBuffer(buffer, { lazyEntries: true }, (error, zip) => {
+      if (error || !zip) return reject(error);
+      zip.on('entry', (entry: yauzl.Entry) => {
+        zip.openReadStream(entry, (streamError, stream) => {
+          if (streamError || !stream) return reject(streamError);
+          const chunks: Buffer[] = [];
+          stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+          stream.on('end', () => {
+            files.set(entry.fileName, Buffer.concat(chunks));
+            zip.readEntry();
+          });
+        });
+      });
+      zip.on('end', () => resolve(files));
+      zip.on('error', reject);
+      zip.readEntry();
+    });
+  });
+}
