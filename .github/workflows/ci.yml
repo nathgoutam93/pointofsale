@@ -63,6 +63,8 @@ jobs:
           pnpm --filter @pos/api build
           pnpm --filter @pos/web exec playwright install --with-deps chromium
           pnpm --filter @pos/web e2e
+      - name: The desktop app's files can be put together (what a release packages)
+        run: pnpm --filter @pos/desktop stage
       - name: Keep the smoke test's report
         if: failure()
         uses: actions/upload-artifact@v4
